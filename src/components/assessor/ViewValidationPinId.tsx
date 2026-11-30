@@ -3,8 +3,11 @@ import { ShieldCheck, Hash, MapPin, CheckCircle2, AlertTriangle, Calendar, Searc
 import { useRpatis } from '../../context/RpatisContext';
 import { AssessmentRollRow } from '../../types/rpatis';
 import { StatusChip } from '../common/StatusChip';
+import { useConfirmDialog } from '../common/ConfirmActionModal';
+import { sanitizeDigitsOnly } from '../../utils/inputSanitizers';
 
 export const ViewValidationPinId: React.FC = () => {
+  const { confirmAction } = useConfirmDialog();
   const {
     assessmentRoll,
     dockets,
@@ -129,18 +132,33 @@ export const ViewValidationPinId: React.FC = () => {
   const handleScheduleOcular = (e: React.FormEvent) => {
     e.preventDefault();
     if (!ocRequestor.trim() || !ocLotDesc.trim() || !ocDocRef.trim() || !ocDate) return;
-    scheduleOcularInspection({
-      requestorName: ocRequestor.trim(),
-      lotDescription: ocLotDesc.trim(),
-      barangay: ocBarangay,
-      legalDocRef: ocDocRef.trim(),
-      scheduledDate: ocDate,
-      assignedOfficer: 'Liza M. Bañares / Mun. Assessor'
+    confirmAction({
+      title: 'Confirm Ocular Inspection Schedule',
+      description:
+        'Schedule this property identification & ocular inspection on the Assessor calendar?',
+      details: [
+        { label: 'Claimant / Requestor', value: ocRequestor.trim() },
+        { label: 'Barangay', value: `Brgy. ${ocBarangay}` },
+        { label: 'Lot Location', value: ocLotDesc.trim() },
+        { label: 'Inspection Date', value: ocDate }
+      ],
+      confirmLabel: 'Confirm & Schedule Inspection',
+      tone: 'primary',
+      onConfirm: () => {
+        scheduleOcularInspection({
+          requestorName: ocRequestor.trim(),
+          lotDescription: ocLotDesc.trim(),
+          barangay: ocBarangay,
+          legalDocRef: ocDocRef.trim(),
+          scheduledDate: ocDate,
+          assignedOfficer: 'Liza M. Bañares / Mun. Assessor'
+        });
+        setOcRequestor('');
+        setOcLotDesc('');
+        setOcDocRef('');
+        setOcDate('');
+      }
     });
-    setOcRequestor('');
-    setOcLotDesc('');
-    setOcDocRef('');
-    setOcDate('');
   };
 
   return (
@@ -370,10 +388,11 @@ export const ViewValidationPinId: React.FC = () => {
               <input
                 id="pin-sec"
                 type="text"
+                inputMode="numeric"
                 maxLength={4}
                 placeholder="e.g. 004"
                 value={sectionCode}
-                onChange={(e) => setSectionCode(e.target.value)}
+                onChange={(e) => setSectionCode(sanitizeDigitsOnly(e.target.value, 4))}
                 className="w-full min-h-[42px] bg-white border border-slate-400 rounded-lg px-3 py-2 text-xs font-mono font-bold text-slate-900"
               />
             </div>
@@ -385,10 +404,11 @@ export const ViewValidationPinId: React.FC = () => {
               <input
                 id="pin-parcel"
                 type="text"
+                inputMode="numeric"
                 maxLength={4}
                 placeholder="e.g. 099"
                 value={parcelCode}
-                onChange={(e) => setParcelCode(e.target.value)}
+                onChange={(e) => setParcelCode(sanitizeDigitsOnly(e.target.value, 4))}
                 className="w-full min-h-[42px] bg-white border border-slate-400 rounded-lg px-3 py-2 text-xs font-mono font-bold text-slate-900"
               />
             </div>
@@ -427,21 +447,35 @@ export const ViewValidationPinId: React.FC = () => {
             <button
               type="button"
               disabled={!hasPinInputs || pinCollision}
-              onClick={() => {
-                reserveBlgfPin({
-                  pin: proposedPin,
-                  arpNo: proposedArp,
-                  provCode: '024',
-                  munCode: '18',
-                  brgyCode: barangayCode.padStart(4, '0'),
-                  brgyName: BRGY_NAMES[barangayCode] || 'Pasacao',
-                  secCode: sectionCode.trim(),
-                  parcelCode: parcelCode.trim(),
-                  remarks: 'Reserved via PIN & ARP Validation Control'
-                });
-                setSectionCode('');
-                setParcelCode('');
-              }}
+              onClick={() =>
+                confirmAction({
+                  title: 'Confirm BLGF PIN & ARP Reservation',
+                  description:
+                    'Reserve and assign this Property Index Number and ARP identifier in the Pasacao Cadastre log?',
+                  details: [
+                    { label: 'Proposed BLGF PIN', value: proposedPin },
+                    { label: 'Proposed ARP No.', value: proposedArp },
+                    { label: 'Barangay', value: `Brgy. ${BRGY_NAMES[barangayCode] || 'Pasacao'}` }
+                  ],
+                  confirmLabel: 'Confirm & Reserve PIN/ARP',
+                  tone: 'primary',
+                  onConfirm: () => {
+                    reserveBlgfPin({
+                      pin: proposedPin,
+                      arpNo: proposedArp,
+                      provCode: '024',
+                      munCode: '18',
+                      brgyCode: barangayCode.padStart(4, '0'),
+                      brgyName: BRGY_NAMES[barangayCode] || 'Pasacao',
+                      secCode: sectionCode.trim(),
+                      parcelCode: parcelCode.trim(),
+                      remarks: 'Reserved via PIN & ARP Validation Control'
+                    });
+                    setSectionCode('');
+                    setParcelCode('');
+                  }
+                })
+              }
               className="min-h-[42px] px-4 py-2 bg-slate-900 hover:bg-black disabled:bg-slate-300 disabled:text-slate-600 text-white rounded-lg text-xs font-bold"
             >
               Reserve &amp; Assign PIN/ARP
@@ -579,7 +613,21 @@ export const ViewValidationPinId: React.FC = () => {
                       {req.status !== 'Verified & Identified' && (
                         <button
                           type="button"
-                          onClick={() => markOcularVerified(req.id)}
+                          onClick={() =>
+                            confirmAction({
+                              title: 'Confirm Ocular Verification',
+                              description:
+                                'Mark this property identification request as field-verified and identified?',
+                              details: [
+                                { label: 'Request ID', value: req.id },
+                                { label: 'Claimant', value: req.requestorName },
+                                { label: 'Barangay', value: `Brgy. ${req.barangay}` }
+                              ],
+                              confirmLabel: 'Confirm Ocular Verification',
+                              tone: 'emerald',
+                              onConfirm: () => markOcularVerified(req.id)
+                            })
+                          }
                           className="min-h-[34px] px-3 py-1 bg-emerald-800 hover:bg-emerald-900 text-white rounded-lg text-xs font-bold"
                         >
                           Mark Identified

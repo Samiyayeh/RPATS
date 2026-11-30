@@ -3,6 +3,7 @@ import { ArrowLeft, ShieldCheck, CheckCircle2, Lock, FileSearch, Stamp } from 'l
 import { useRpatis } from '../context/RpatisContext';
 import { AuthenticQrCode } from './common/AuthenticQrCode';
 import { StatusChip } from './common/StatusChip';
+import { useConfirmDialog } from './common/ConfirmActionModal';
 
 interface SignoffProps {
   onBackToInspection?: () => void;
@@ -10,6 +11,7 @@ interface SignoffProps {
 
 export const Screen3CapitolSignoff: React.FC<SignoffProps> = ({ onBackToInspection }) => {
   const { dockets, activeDocketId, setActiveDocketId, approveAndIssueCis } = useRpatis();
+  const { confirmAction } = useConfirmDialog();
 
   const [queueTab, setQueueTab] = useState<'pending' | 'issued'>('pending');
   const [consentChecked, setConsentChecked] = useState(false);
@@ -47,9 +49,26 @@ export const Screen3CapitolSignoff: React.FC<SignoffProps> = ({ onBackToInspecti
       0,
       40
     );
-    approveAndIssueCis(activeDocket.id, sha256, candidateCisSerial);
-    setQueueTab('issued');
-    setActiveDocketId(activeDocket.id);
+    confirmAction({
+      title: 'Confirm Statutory CIS Digital Sign-Off',
+      description:
+        'Applying the SHA-256 Provincial CIS seal officially approves this assessment and synchronizes it live to the municipal Treasury roll.',
+      details: [
+        { label: 'Docket ID', value: activeDocket.id },
+        { label: 'CIS Serial', value: candidateCisSerial },
+        { label: 'PIN', value: activeDocket.pin },
+        {
+          label: 'Assessed Value',
+          value: `₱${activeDocket.assessedValue.toLocaleString('en-PH', { minimumFractionDigits: 2 })}`
+        }
+      ],
+      confirmLabel: 'Confirm Final SHA-256 Sign-Off',
+      tone: 'indigo',
+      onConfirm: () => {
+        approveAndIssueCis(activeDocket.id, sha256, candidateCisSerial);
+        setActiveDocketId(activeDocket.id);
+      }
+    });
   };
 
   return (

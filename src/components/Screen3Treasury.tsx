@@ -102,7 +102,6 @@ export const Screen3Treasury: React.FC = () => {
           onPaymentSettled={(orNo, clearanceNo) => {
             setIssuedOrNo(orNo);
             setIssuedClearanceNo(clearanceNo);
-            setActiveMenu('clearance');
           }}
         />
       )}

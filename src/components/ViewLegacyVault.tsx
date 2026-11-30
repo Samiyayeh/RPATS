@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { Search, Printer, ArrowRight, CheckCircle2, PlusCircle, X, FileInput } from 'lucide-react';
 import { useRpatis } from '../context/RpatisContext';
 import { AssessmentDocket, PropertyClassification } from '../types/rpatis';
+import { sanitizePinInput, sanitizePositiveNumber } from '../utils/inputSanitizers';
+import { useConfirmDialog } from './common/ConfirmActionModal';
 
 interface ViewLegacyVaultProps {
   onMigrateToDraft?: (docket: AssessmentDocket) => void;
@@ -15,6 +17,7 @@ const SMV_DEFAULTS: Record<PropertyClassification, { subclass: string; rate: num
 
 export const ViewLegacyVault: React.FC<ViewLegacyVaultProps> = ({ onMigrateToDraft }) => {
   const { legacyRecords, addLegacyRecord, migrateLegacyToModern, dockets, pushToast } = useRpatis();
+  const { confirmAction } = useConfirmDialog();
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string>(legacyRecords[0]?.id || '');
 
@@ -64,24 +67,38 @@ export const ViewLegacyVault: React.FC<ViewLegacyVaultProps> = ({ onMigrateToDra
   const handleDigitizeSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!canDigitize) return;
-    const created = addLegacyRecord({
-      vintageTd: digVintageTd.trim(),
-      revision: digRevision.trim() || 'Historical Ledger',
-      owner: digOwner.trim(),
-      lot: digLot.trim(),
-      area: digArea.trim() || 'Unspecified Area',
-      location: digLocation.trim() || 'Municipal Archive Vault',
-      transcription: digTranscription.trim() || 'Digitized paper ledger entry.'
+    confirmAction({
+      title: 'Confirm Archive Record Creation',
+      description: 'Save this digitized historical tax declaration into the Permanent Cadastre Vault?',
+      details: [
+        { label: 'Vintage TD', value: digVintageTd.trim() },
+        { label: 'Revision', value: digRevision.trim() || 'Historical Ledger' },
+        { label: 'Declared Owner', value: digOwner.trim() },
+        { label: 'Lot / Survey Ref', value: digLot.trim() }
+      ],
+      confirmLabel: 'Confirm & Save Archive Record',
+      tone: 'primary',
+      onConfirm: () => {
+        const created = addLegacyRecord({
+          vintageTd: digVintageTd.trim(),
+          revision: digRevision.trim() || 'Historical Ledger',
+          owner: digOwner.trim(),
+          lot: digLot.trim(),
+          area: digArea.trim() || 'Unspecified Area',
+          location: digLocation.trim() || 'Municipal Archive Vault',
+          transcription: digTranscription.trim() || 'Digitized paper ledger entry.'
+        });
+        setSelectedId(created.id);
+        setDigVintageTd('');
+        setDigRevision('');
+        setDigOwner('');
+        setDigLot('');
+        setDigArea('');
+        setDigLocation('');
+        setDigTranscription('');
+        setShowDigitizeModal(false);
+      }
     });
-    setSelectedId(created.id);
-    setDigVintageTd('');
-    setDigRevision('');
-    setDigOwner('');
-    setDigLot('');
-    setDigArea('');
-    setDigLocation('');
-    setDigTranscription('');
-    setShowDigitizeModal(false);
   };
 
   const areaNum = Number(newAreaSqm) || 0;
@@ -132,17 +149,36 @@ export const ViewLegacyVault: React.FC<ViewLegacyVaultProps> = ({ onMigrateToDra
       deficiencies: []
     };
 
-    migrateLegacyToModern(activeRecord.id, newDocketObj);
+    confirmAction({
+      title: 'Confirm Historical Archive Migration',
+      description:
+        'Verify the modern FAAS docket details generated from this legacy archive record before saving.',
+      details: [
+        { label: 'Source Vintage TD', value: activeRecord.vintageTd },
+        { label: 'New Owner', value: ownerName },
+        { label: 'PIN', value: newPin.trim() },
+        { label: 'Classification', value: `${newClassification} (${levelPct}%)` },
+        {
+          label: 'Assessed Value',
+          value: `₱${assessedVal.toLocaleString('en-PH', { minimumFractionDigits: 2 })}`
+        }
+      ],
+      confirmLabel: 'Confirm & Migrate to FAAS',
+      tone: 'emerald',
+      onConfirm: () => {
+        migrateLegacyToModern(activeRecord.id, newDocketObj);
 
-    setNewOwner('');
-    setNewPin('');
-    setNewTdNo('');
-    setNewLotNo('');
-    setNewBarangay('');
-    setNewAreaSqm('');
-    setNewUnitValue('');
-    setShowTransferModal(false);
-    onMigrateToDraft && onMigrateToDraft(newDocketObj);
+        setNewOwner('');
+        setNewPin('');
+        setNewTdNo('');
+        setNewLotNo('');
+        setNewBarangay('');
+        setNewAreaSqm('');
+        setNewUnitValue('');
+        setShowTransferModal(false);
+        onMigrateToDraft && onMigrateToDraft(newDocketObj);
+      }
+    });
   };
 
   return (
@@ -522,9 +558,11 @@ export const ViewLegacyVault: React.FC<ViewLegacyVaultProps> = ({ onMigrateToDra
                     <input
                       id="mig-pin"
                       type="text"
+                      inputMode="numeric"
+                      maxLength={24}
                       placeholder="e.g. 024-18-0012-005-25"
                       value={newPin}
-                      onChange={(e) => setNewPin(e.target.value)}
+                      onChange={(e) => setNewPin(sanitizePinInput(e.target.value))}
                       className="w-full min-h-[40px] border border-slate-400 rounded-lg px-3 py-2 font-mono font-bold text-slate-900"
                     />
                   </div>
@@ -608,11 +646,15 @@ export const ViewLegacyVault: React.FC<ViewLegacyVaultProps> = ({ onMigrateToDra
                       </label>
                       <input
                         id="mig-area"
-                        type="number"
-                        min={1}
+                        type="text"
+                        inputMode="decimal"
                         placeholder="sqm"
                         value={newAreaSqm}
-                        onChange={(e) => setNewAreaSqm(e.target.value)}
+                        onChange={(e) =>
+                          setNewAreaSqm(
+                            sanitizePositiveNumber(e.target.value, { allowDecimal: true })
+                          )
+                        }
                         className="w-full min-h-[40px] border border-slate-400 rounded-lg px-2.5 py-2 font-mono font-bold text-slate-900"
                       />
                     </div>
@@ -622,11 +664,15 @@ export const ViewLegacyVault: React.FC<ViewLegacyVaultProps> = ({ onMigrateToDra
                       </label>
                       <input
                         id="mig-rate"
-                        type="number"
-                        min={1}
+                        type="text"
+                        inputMode="decimal"
                         placeholder="₱/sqm"
                         value={newUnitValue}
-                        onChange={(e) => setNewUnitValue(e.target.value)}
+                        onChange={(e) =>
+                          setNewUnitValue(
+                            sanitizePositiveNumber(e.target.value, { allowDecimal: true })
+                          )
+                        }
                         className="w-full min-h-[40px] border border-slate-400 rounded-lg px-2.5 py-2 font-mono font-bold text-slate-900"
                       />
                     </div>

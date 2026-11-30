@@ -32,6 +32,8 @@ import {
   PropertyClassification
 } from '../../types/rpatis';
 import { StatusChip } from '../common/StatusChip';
+import { useConfirmDialog } from '../common/ConfirmActionModal';
+import { sanitizeDigitsOnly, sanitizePositiveNumber } from '../../utils/inputSanitizers';
 
 interface ViewCadastralTaxMapProps {
   onOpenPropertyInFaas?: (row: AssessmentRollRow) => void;
@@ -290,6 +292,7 @@ export const ViewCadastralTaxMap: React.FC<ViewCadastralTaxMapProps> = ({
   onOpenPropertyInFaas,
   onOpenDocketInFaas
 }) => {
+  const { confirmAction } = useConfirmDialog();
   const {
     assessmentRoll,
     dockets,
@@ -1029,9 +1032,10 @@ export const ViewCadastralTaxMap: React.FC<ViewCadastralTaxMapProps> = ({
           )}
 
           {/* Isolated Map Canvas Container */}
-          <div className="relative isolate z-0">
+          <div className="relative isolate z-0 overflow-hidden">
             <div
               ref={mapContainerRef}
+              role="region"
               aria-label="Interactive GIS Map of Pasacao Real Property Parcels"
               className="w-full h-[520px] bg-slate-200"
             />
@@ -1132,27 +1136,42 @@ export const ViewCadastralTaxMap: React.FC<ViewCadastralTaxMapProps> = ({
                   disabled={draftPoints.length < 3}
                   onClick={() => {
                     const computedSqm = computePolygonAreaSqm(draftPoints);
-                    saveParcelGeometry({
-                      key: selectedParcel.tdNo,
-                      tdNo: selectedParcel.tdNo,
-                      pin: selectedParcel.pin,
-                      coords: draftPoints,
-                      lotCode:
-                        selectedEntry?.geometry.lotCode ||
-                        `Re-plotted Lot (${selectedParcel.tdNo})`,
-                      actualUsage: selectedEntry?.actualUsage,
-                      surveyBearing: selectedEntry?.surveyBearing,
-                      computedAreaSqm: computedSqm
+                    confirmAction({
+                      title: 'Confirm Parcel Boundary Update',
+                      description:
+                        'Update the georeferenced boundary polygon for this tax declaration on the cadastral map?',
+                      details: [
+                        { label: 'TD No.', value: selectedParcel.tdNo },
+                        { label: 'BLGF PIN', value: selectedParcel.pin },
+                        { label: 'Vertices', value: `${draftPoints.length} boundary corners` },
+                        { label: 'Measured Area', value: `~${computedSqm.toLocaleString()} sqm` }
+                      ],
+                      confirmLabel: 'Confirm & Save Boundary',
+                      tone: 'primary',
+                      onConfirm: () => {
+                        saveParcelGeometry({
+                          key: selectedParcel.tdNo,
+                          tdNo: selectedParcel.tdNo,
+                          pin: selectedParcel.pin,
+                          coords: draftPoints,
+                          lotCode:
+                            selectedEntry?.geometry.lotCode ||
+                            `Re-plotted Lot (${selectedParcel.tdNo})`,
+                          actualUsage: selectedEntry?.actualUsage,
+                          surveyBearing: selectedEntry?.surveyBearing,
+                          computedAreaSqm: computedSqm
+                        });
+                        const updatedBounds = L.latLngBounds(draftPoints);
+                        resetPlotFlow();
+                        if (mapRef.current) {
+                          mapRef.current.flyToBounds(updatedBounds, {
+                            padding: [70, 70],
+                            maxZoom: 17,
+                            duration: 0.6
+                          });
+                        }
+                      }
                     });
-                    const updatedBounds = L.latLngBounds(draftPoints);
-                    resetPlotFlow();
-                    if (mapRef.current) {
-                      mapRef.current.flyToBounds(updatedBounds, {
-                        padding: [70, 70],
-                        maxZoom: 17,
-                        duration: 0.6
-                      });
-                    }
                   }}
                   className="w-full min-h-[42px] px-4 py-2 bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-300 disabled:text-slate-600 text-white rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5"
                 >
@@ -1236,69 +1255,88 @@ export const ViewCadastralTaxMap: React.FC<ViewCadastralTaxMapProps> = ({
               const lotLabel = plotLotCode.trim() || `Mapped Lot (${newTd})`;
               const usageText = plotActualUsage.trim();
 
-              saveParcelGeometry({
-                key: newTd,
-                tdNo: newTd,
-                pin: newPin,
-                coords: draftPoints,
-                lotCode: lotLabel,
-                actualUsage: usageText || undefined,
-                surveyBearing: 'Georeferenced via Tax Map Plotter (Cad. 544-D)',
-                computedAreaSqm: measuredSqm
+              confirmAction({
+                title: 'Confirm New Parcel & Docket Creation',
+                description:
+                  'Save this newly plotted parcel geometry, reserve its BLGF PIN, and create a draft FAAS docket?',
+                details: [
+                  { label: 'Owner', value: ownerClean },
+                  { label: 'BLGF PIN', value: newPin },
+                  { label: 'Barangay', value: `Brgy. ${brgyName}, Pasacao` },
+                  { label: 'Classification', value: `${plotClassification} (${matchedRate.level}%)` },
+                  {
+                    label: 'Assessed Value',
+                    value: `₱${assessedValue.toLocaleString('en-PH', { minimumFractionDigits: 2 })}`
+                  }
+                ],
+                confirmLabel: openInFaasAfter ? 'Confirm, Save & Open FAAS' : 'Confirm & Save Parcel',
+                tone: 'emerald',
+                onConfirm: () => {
+                  saveParcelGeometry({
+                    key: newTd,
+                    tdNo: newTd,
+                    pin: newPin,
+                    coords: draftPoints,
+                    lotCode: lotLabel,
+                    actualUsage: usageText || undefined,
+                    surveyBearing: 'Georeferenced via Tax Map Plotter (Cad. 544-D)',
+                    computedAreaSqm: measuredSqm
+                  });
+
+                  reserveBlgfPin({
+                    pin: newPin,
+                    provCode: '024',
+                    munCode: '18',
+                    brgyCode: plotBrgyCode,
+                    brgyName,
+                    secCode: cleanSec,
+                    parcelCode: cleanParcel,
+                    bldgCode: '0000',
+                    tdNo: newTd,
+                    remarks: 'Auto-reserved from Tax Map Plot New Parcel workflow'
+                  });
+
+                  const newDocket: AssessmentDocket = {
+                    id: newId,
+                    capitolId: `CAP-${newId}`,
+                    tdNo: newTd,
+                    pin: newPin,
+                    lgu: 'Pasacao',
+                    barangay: `Brgy. ${brgyName}, Pasacao`,
+                    lotNo: lotLabel,
+                    owner: ownerClean,
+                    ownerMasked,
+                    contact: '',
+                    transactionType: 'Discovery',
+                    classification: plotClassification,
+                    smvSubclass: matchedRate.subclass,
+                    areaSqm: areaValueNum,
+                    unitValue: matchedRate.rate,
+                    assessmentLevel: matchedRate.level,
+                    marketValue,
+                    assessedValue,
+                    status: 'Draft',
+                    submittedAt: 'March 18, 2026 • Just now',
+                    deficiencies: []
+                  };
+
+                  createOrUpdateDocket(newDocket);
+                  const savedBounds = L.latLngBounds(draftPoints);
+                  setSelectedTdNo(newTd);
+                  resetPlotFlow();
+                  setRightTab('inspector');
+
+                  if (openInFaasAfter && onOpenDocketInFaas) {
+                    onOpenDocketInFaas(newDocket);
+                  } else if (mapRef.current) {
+                    mapRef.current.flyToBounds(savedBounds, {
+                      padding: [70, 70],
+                      maxZoom: 17,
+                      duration: 0.6
+                    });
+                  }
+                }
               });
-
-              reserveBlgfPin({
-                pin: newPin,
-                provCode: '024',
-                munCode: '18',
-                brgyCode: plotBrgyCode,
-                brgyName,
-                secCode: cleanSec,
-                parcelCode: cleanParcel,
-                bldgCode: '0000',
-                tdNo: newTd,
-                remarks: 'Auto-reserved from Tax Map Plot New Parcel workflow'
-              });
-
-              const newDocket: AssessmentDocket = {
-                id: newId,
-                capitolId: `CAP-${newId}`,
-                tdNo: newTd,
-                pin: newPin,
-                lgu: 'Pasacao',
-                barangay: `Brgy. ${brgyName}, Pasacao`,
-                lotNo: lotLabel,
-                owner: ownerClean,
-                ownerMasked,
-                contact: '',
-                transactionType: 'Discovery',
-                classification: plotClassification,
-                smvSubclass: matchedRate.subclass,
-                areaSqm: areaValueNum,
-                unitValue: matchedRate.rate,
-                assessmentLevel: matchedRate.level,
-                marketValue,
-                assessedValue,
-                status: 'Draft',
-                submittedAt: 'March 18, 2026 • Just now',
-                deficiencies: []
-              };
-
-              createOrUpdateDocket(newDocket);
-              const savedBounds = L.latLngBounds(draftPoints);
-              setSelectedTdNo(newTd);
-              resetPlotFlow();
-              setRightTab('inspector');
-
-              if (openInFaasAfter && onOpenDocketInFaas) {
-                onOpenDocketInFaas(newDocket);
-              } else if (mapRef.current) {
-                mapRef.current.flyToBounds(savedBounds, {
-                  padding: [70, 70],
-                  maxZoom: 17,
-                  duration: 0.6
-                });
-              }
             };
 
             return (
@@ -1429,10 +1467,14 @@ export const ViewCadastralTaxMap: React.FC<ViewCadastralTaxMapProps> = ({
                     </div>
                     <input
                       id="plot-area"
-                      type="number"
-                      min={1}
+                      type="text"
+                      inputMode="decimal"
                       value={plotAreaSqm}
-                      onChange={(e) => setPlotAreaSqm(e.target.value)}
+                      onChange={(e) =>
+                        setPlotAreaSqm(
+                          sanitizePositiveNumber(e.target.value, { allowDecimal: true })
+                        )
+                      }
                       placeholder="Enter sqm or click Use Measured"
                       className="w-full min-h-[40px] bg-white border border-slate-400 rounded-lg px-2.5 py-1.5 font-mono font-bold text-slate-900"
                     />
@@ -1446,9 +1488,10 @@ export const ViewCadastralTaxMap: React.FC<ViewCadastralTaxMapProps> = ({
                       <input
                         id="plot-sec"
                         type="text"
+                        inputMode="numeric"
                         maxLength={4}
                         value={plotSecCode}
-                        onChange={(e) => setPlotSecCode(e.target.value)}
+                        onChange={(e) => setPlotSecCode(sanitizeDigitsOnly(e.target.value, 4))}
                         placeholder="e.g. 005"
                         className="w-full min-h-[40px] bg-white border border-slate-400 rounded-lg px-2.5 py-1.5 font-mono font-bold text-slate-900"
                       />
@@ -1460,9 +1503,10 @@ export const ViewCadastralTaxMap: React.FC<ViewCadastralTaxMapProps> = ({
                       <input
                         id="plot-parcel"
                         type="text"
+                        inputMode="numeric"
                         maxLength={4}
                         value={plotParcelCode}
-                        onChange={(e) => setPlotParcelCode(e.target.value)}
+                        onChange={(e) => setPlotParcelCode(sanitizeDigitsOnly(e.target.value, 4))}
                         placeholder="e.g. 99"
                         className="w-full min-h-[40px] bg-white border border-slate-400 rounded-lg px-2.5 py-1.5 font-mono font-bold text-slate-900"
                       />
@@ -1899,9 +1943,10 @@ export const ViewCadastralTaxMap: React.FC<ViewCadastralTaxMapProps> = ({
                       <input
                         id="blgf-prov"
                         type="text"
+                        inputMode="numeric"
                         maxLength={3}
                         value={provCode}
-                        onChange={(e) => setProvCode(e.target.value)}
+                        onChange={(e) => setProvCode(sanitizeDigitsOnly(e.target.value, 3))}
                         placeholder="024"
                         className="w-full min-h-[40px] bg-white border border-slate-400 rounded-lg px-2.5 py-1.5 font-mono font-bold text-slate-900"
                       />
@@ -1913,9 +1958,10 @@ export const ViewCadastralTaxMap: React.FC<ViewCadastralTaxMapProps> = ({
                       <input
                         id="blgf-mun"
                         type="text"
+                        inputMode="numeric"
                         maxLength={2}
                         value={munCode}
-                        onChange={(e) => setMunCode(e.target.value)}
+                        onChange={(e) => setMunCode(sanitizeDigitsOnly(e.target.value, 2))}
                         placeholder="18"
                         className="w-full min-h-[40px] bg-white border border-slate-400 rounded-lg px-2.5 py-1.5 font-mono font-bold text-slate-900"
                       />
@@ -1947,9 +1993,10 @@ export const ViewCadastralTaxMap: React.FC<ViewCadastralTaxMapProps> = ({
                       <input
                         id="blgf-sec"
                         type="text"
+                        inputMode="numeric"
                         maxLength={4}
                         value={pinSecCode}
-                        onChange={(e) => setPinSecCode(e.target.value)}
+                        onChange={(e) => setPinSecCode(sanitizeDigitsOnly(e.target.value, 4))}
                         placeholder="e.g. 005"
                         className="w-full min-h-[40px] bg-white border border-slate-400 rounded-lg px-2.5 py-1.5 font-mono font-bold text-slate-900"
                       />
@@ -1961,9 +2008,10 @@ export const ViewCadastralTaxMap: React.FC<ViewCadastralTaxMapProps> = ({
                       <input
                         id="blgf-parcel"
                         type="text"
+                        inputMode="numeric"
                         maxLength={4}
                         value={pinParcelCode}
-                        onChange={(e) => setPinParcelCode(e.target.value)}
+                        onChange={(e) => setPinParcelCode(sanitizeDigitsOnly(e.target.value, 4))}
                         placeholder="e.g. 22"
                         className="w-full min-h-[40px] bg-white border border-slate-400 rounded-lg px-2.5 py-1.5 font-mono font-bold text-slate-900"
                       />
@@ -1976,9 +2024,10 @@ export const ViewCadastralTaxMap: React.FC<ViewCadastralTaxMapProps> = ({
                       <input
                         id="blgf-bldg"
                         type="text"
+                        inputMode="numeric"
                         maxLength={4}
                         value={pinBldgCode}
-                        onChange={(e) => setPinBldgCode(e.target.value)}
+                        onChange={(e) => setPinBldgCode(sanitizeDigitsOnly(e.target.value, 4))}
                         placeholder="Leave blank for Land-only (0000), or e.g. 1001"
                         className="w-full min-h-[40px] bg-white border border-slate-400 rounded-lg px-2.5 py-1.5 font-mono font-bold text-slate-900"
                       />
@@ -2030,24 +2079,38 @@ export const ViewCadastralTaxMap: React.FC<ViewCadastralTaxMapProps> = ({
                   <button
                     type="button"
                     disabled={!canPreview || hasPinCollision}
-                    onClick={() => {
-                      reserveBlgfPin({
-                        pin: generatedPin,
-                        provCode: cleanProv,
-                        munCode: cleanMun,
-                        brgyCode: cleanBrgy,
-                        brgyName: selectedBrgyObj?.name || 'Pasacao',
-                        secCode: cleanSec,
-                        parcelCode: cleanParcel,
-                        bldgCode: cleanBldg,
-                        tdNo: selectedParcel?.tdNo,
-                        remarks: 'Generated from Cadastral Tax Map BLGF PIN Tool'
-                      });
-                      setPinBrgyCode('');
-                      setPinSecCode('');
-                      setPinParcelCode('');
-                      setPinBldgCode('');
-                    }}
+                    onClick={() =>
+                      confirmAction({
+                        title: 'Confirm BLGF PIN Reservation',
+                        description:
+                          'Reserve this standardized BLGF Property Index Number in the cadastral registry?',
+                        details: [
+                          { label: 'BLGF PIN', value: generatedPin },
+                          { label: 'Barangay', value: `Brgy. ${selectedBrgyObj?.name || 'Pasacao'}` },
+                          { label: 'Linked TD No.', value: selectedParcel?.tdNo || 'Unassigned' }
+                        ],
+                        confirmLabel: 'Confirm & Reserve PIN',
+                        tone: 'primary',
+                        onConfirm: () => {
+                          reserveBlgfPin({
+                            pin: generatedPin,
+                            provCode: cleanProv,
+                            munCode: cleanMun,
+                            brgyCode: cleanBrgy,
+                            brgyName: selectedBrgyObj?.name || 'Pasacao',
+                            secCode: cleanSec,
+                            parcelCode: cleanParcel,
+                            bldgCode: cleanBldg,
+                            tdNo: selectedParcel?.tdNo,
+                            remarks: 'Generated from Cadastral Tax Map BLGF PIN Tool'
+                          });
+                          setPinBrgyCode('');
+                          setPinSecCode('');
+                          setPinParcelCode('');
+                          setPinBldgCode('');
+                        }
+                      })
+                    }
                     className="w-full min-h-[42px] px-4 py-2 bg-slate-900 hover:bg-black disabled:bg-slate-300 disabled:text-slate-600 text-white rounded-lg text-xs font-bold transition-colors"
                   >
                     Reserve BLGF PIN
@@ -2116,21 +2179,38 @@ export const ViewCadastralTaxMap: React.FC<ViewCadastralTaxMapProps> = ({
                         return;
                       }
                       const cleanBldg = impBldgCode.trim();
-                      linkImprovementToLand({
-                        landTdNo: selectedParcel.tdNo,
-                        landPin: selectedParcel.pin,
-                        bldgPin: `${selectedParcel.pin}-${cleanBldg}`,
-                        bldgCode: cleanBldg,
-                        structureType: impStructureType,
-                        description: impDescription.trim(),
-                        floorAreaSqm: Number(impFloorArea) || 0,
-                        yearBuilt: impYearBuilt.trim()
+                      const parentTd = selectedParcel.tdNo;
+                      const parentPin = selectedParcel.pin;
+                      confirmAction({
+                        title: 'Confirm Building / Improvement Linkage',
+                        description:
+                          'Link this improvement sub-PIN directly to the selected parent land parcel?',
+                        details: [
+                          { label: 'Parent Land TD', value: parentTd },
+                          { label: 'Improvement Sub-PIN', value: `${parentPin}-${cleanBldg}` },
+                          { label: 'Structure Type', value: impStructureType },
+                          { label: 'Floor Area', value: `${impFloorArea} sqm (Built ${impYearBuilt.trim()})` }
+                        ],
+                        confirmLabel: 'Confirm & Link Improvement',
+                        tone: 'emerald',
+                        onConfirm: () => {
+                          linkImprovementToLand({
+                            landTdNo: parentTd,
+                            landPin: parentPin,
+                            bldgPin: `${parentPin}-${cleanBldg}`,
+                            bldgCode: cleanBldg,
+                            structureType: impStructureType,
+                            description: impDescription.trim(),
+                            floorAreaSqm: Number(impFloorArea) || 0,
+                            yearBuilt: impYearBuilt.trim()
+                          });
+                          setImpBldgCode('');
+                          setImpStructureType('');
+                          setImpDescription('');
+                          setImpFloorArea('');
+                          setImpYearBuilt('');
+                        }
                       });
-                      setImpBldgCode('');
-                      setImpStructureType('');
-                      setImpDescription('');
-                      setImpFloorArea('');
-                      setImpYearBuilt('');
                     }}
                     className="space-y-2.5 text-xs"
                   >
@@ -2142,10 +2222,11 @@ export const ViewCadastralTaxMap: React.FC<ViewCadastralTaxMapProps> = ({
                         <input
                           id="imp-bldg-code"
                           type="text"
+                          inputMode="numeric"
                           maxLength={4}
                           required
                           value={impBldgCode}
-                          onChange={(e) => setImpBldgCode(e.target.value)}
+                          onChange={(e) => setImpBldgCode(sanitizeDigitsOnly(e.target.value, 4))}
                           placeholder={`e.g. 100${getParcelImprovements(selectedParcel).length + 1}`}
                           className="w-full min-h-[40px] bg-white border border-slate-400 rounded-lg px-2.5 py-1.5 font-mono font-bold text-slate-900"
                         />
@@ -2158,10 +2239,11 @@ export const ViewCadastralTaxMap: React.FC<ViewCadastralTaxMapProps> = ({
                         <input
                           id="imp-year"
                           type="text"
+                          inputMode="numeric"
                           maxLength={4}
                           required
                           value={impYearBuilt}
-                          onChange={(e) => setImpYearBuilt(e.target.value)}
+                          onChange={(e) => setImpYearBuilt(sanitizeDigitsOnly(e.target.value, 4))}
                           placeholder="e.g. 2024"
                           className="w-full min-h-[40px] bg-white border border-slate-400 rounded-lg px-2.5 py-1.5 font-mono font-bold text-slate-900"
                         />
@@ -2212,11 +2294,15 @@ export const ViewCadastralTaxMap: React.FC<ViewCadastralTaxMapProps> = ({
                         </label>
                         <input
                           id="imp-area"
-                          type="number"
-                          min={1}
+                          type="text"
+                          inputMode="decimal"
                           required
                           value={impFloorArea}
-                          onChange={(e) => setImpFloorArea(e.target.value)}
+                          onChange={(e) =>
+                            setImpFloorArea(
+                              sanitizePositiveNumber(e.target.value, { allowDecimal: true })
+                            )
+                          }
                           placeholder="120"
                           className="w-full min-h-[40px] bg-white border border-slate-400 rounded-lg px-2.5 py-1.5 font-mono font-bold text-slate-900"
                         />
@@ -2301,14 +2387,30 @@ export const ViewCadastralTaxMap: React.FC<ViewCadastralTaxMapProps> = ({
                     onSubmit={(e) => {
                       e.preventDefault();
                       if (!discCategory || !discDescription.trim()) return;
-                      logAssessmentProblem({
-                        referenceNo: `${selectedParcel.tdNo} (${selectedParcel.pin})`,
-                        category: discCategory,
-                        clientName: selectedParcel.ownerFull,
-                        description: discDescription.trim()
+                      const parcelRef = `${selectedParcel.tdNo} (${selectedParcel.pin})`;
+                      const ownerFull = selectedParcel.ownerFull;
+                      confirmAction({
+                        title: 'Confirm Parcel Discrepancy Flag',
+                        description:
+                          'Flagging this parcel highlights it in dashed red on the cadastral map and creates an open discrepancy ticket.',
+                        details: [
+                          { label: 'Parcel Reference', value: parcelRef },
+                          { label: 'Owner', value: ownerFull },
+                          { label: 'Category', value: discCategory }
+                        ],
+                        confirmLabel: 'Confirm & Flag Discrepancy',
+                        tone: 'amber',
+                        onConfirm: () => {
+                          logAssessmentProblem({
+                            referenceNo: parcelRef,
+                            category: discCategory,
+                            clientName: ownerFull,
+                            description: discDescription.trim()
+                          });
+                          setDiscCategory('');
+                          setDiscDescription('');
+                        }
                       });
-                      setDiscCategory('');
-                      setDiscDescription('');
                     }}
                     className="space-y-2.5 text-xs"
                   >
@@ -2414,11 +2516,26 @@ export const ViewCadastralTaxMap: React.FC<ViewCadastralTaxMapProps> = ({
                                   type="button"
                                   disabled={!resValue.trim()}
                                   onClick={() => {
-                                    resolveAssessmentProblem(ticket.id, resValue.trim());
-                                    setResolutionNotesMap((prev) => {
-                                      const next = { ...prev };
-                                      delete next[ticket.id];
-                                      return next;
+                                    const note = resValue.trim();
+                                    confirmAction({
+                                      title: 'Confirm Discrepancy Resolution',
+                                      description:
+                                        'Mark this parcel discrepancy ticket as resolved with the recorded field verification remarks?',
+                                      details: [
+                                        { label: 'Ticket ID', value: ticket.id },
+                                        { label: 'Category', value: ticket.category },
+                                        { label: 'Resolution Note', value: note }
+                                      ],
+                                      confirmLabel: 'Confirm & Resolve Flag',
+                                      tone: 'emerald',
+                                      onConfirm: () => {
+                                        resolveAssessmentProblem(ticket.id, note);
+                                        setResolutionNotesMap((prev) => {
+                                          const next = { ...prev };
+                                          delete next[ticket.id];
+                                          return next;
+                                        });
+                                      }
                                     });
                                   }}
                                   className="min-h-[36px] px-2.5 py-1 bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-300 disabled:text-slate-600 text-white rounded-md text-[11px] font-bold inline-flex items-center gap-1"

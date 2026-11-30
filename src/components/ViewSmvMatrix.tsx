@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { Calculator, CheckCircle2, FileEdit, History, PlusCircle, X } from 'lucide-react';
 import { PropertyClassification } from '../types/rpatis';
 import { useRpatis } from '../context/RpatisContext';
+import { sanitizePositiveNumber } from '../utils/inputSanitizers';
+import { useConfirmDialog } from './common/ConfirmActionModal';
 
 interface ViewSmvMatrixProps {
   onApplyRate?: (classification: PropertyClassification, unitValue: number, level: number) => void;
@@ -14,6 +16,7 @@ const CATEGORY_SORT_ORDER: Record<PropertyClassification, number> = {
 };
 
 export const ViewSmvMatrix: React.FC<ViewSmvMatrixProps> = ({ onApplyRate }) => {
+  const { confirmAction } = useConfirmDialog();
   const {
     dockets,
     activeDocketId,
@@ -91,35 +94,58 @@ export const ViewSmvMatrix: React.FC<ViewSmvMatrixProps> = ({ onApplyRate }) => 
     e.preventDefault();
     if (!canSubmitNotice) return;
 
-    if (noticeMode === 'revise' && targetExisting) {
-      updateSmvFromNotice({
-        targetId: targetExisting.id,
-        category: targetExisting.category,
-        subclass: targetExisting.subclass,
-        description: newDescription,
-        zones: newZones,
-        rate: rateNum,
-        level: newLevel.trim() ? levelNum : targetExisting.level,
-        noticeRef,
-        effectiveDate,
-        remarks
-      });
-    } else if (noticeMode === 'add' && newCategory) {
-      updateSmvFromNotice({
-        category: newCategory,
-        subclass: newSubclass,
-        description: newDescription,
-        zones: newZones,
-        rate: rateNum,
-        level: levelNum,
-        noticeRef,
-        effectiveDate,
-        remarks
-      });
-    }
+    const isRevise = noticeMode === 'revise' && Boolean(targetExisting);
+    const resolvedSubclass = isRevise && targetExisting ? targetExisting.subclass : newSubclass.trim();
+    const resolvedLevel = isRevise && targetExisting
+      ? (newLevel.trim() ? levelNum : targetExisting.level)
+      : levelNum;
 
-    resetNoticeModalFields();
-    setShowNoticeModal(false);
+    confirmAction({
+      title: 'Confirm Provincial SMV Schedule Update',
+      description:
+        'Updating the SMV Matrix revises statutory unit values used in live FAAS property appraisals.',
+      details: [
+        { label: 'Action', value: isRevise ? 'Revise Existing SMV Rate' : 'Add New SMV Subclass' },
+        { label: 'Subclass', value: resolvedSubclass },
+        { label: 'Unit Base Rate', value: `₱${rateNum.toLocaleString()}/sqm` },
+        { label: 'Assessment Level', value: `${resolvedLevel}%` },
+        { label: 'Ordinance Reference', value: noticeRef.trim() },
+        { label: 'Effective Date', value: effectiveDate.trim() }
+      ],
+      confirmLabel: 'Confirm & Update SMV Schedule',
+      tone: 'amber',
+      onConfirm: () => {
+        if (noticeMode === 'revise' && targetExisting) {
+          updateSmvFromNotice({
+            targetId: targetExisting.id,
+            category: targetExisting.category,
+            subclass: targetExisting.subclass,
+            description: newDescription,
+            zones: newZones,
+            rate: rateNum,
+            level: newLevel.trim() ? levelNum : targetExisting.level,
+            noticeRef,
+            effectiveDate,
+            remarks
+          });
+        } else if (noticeMode === 'add' && newCategory) {
+          updateSmvFromNotice({
+            category: newCategory,
+            subclass: newSubclass,
+            description: newDescription,
+            zones: newZones,
+            rate: rateNum,
+            level: levelNum,
+            noticeRef,
+            effectiveDate,
+            remarks
+          });
+        }
+
+        resetNoticeModalFields();
+        setShowNoticeModal(false);
+      }
+    });
   };
 
   return (
@@ -228,11 +254,13 @@ export const ViewSmvMatrix: React.FC<ViewSmvMatrixProps> = ({ onApplyRate }) => 
               </label>
               <input
                 id="smv-test-area"
-                type="number"
-                min={1}
+                type="text"
+                inputMode="decimal"
                 placeholder="Enter area in sqm"
                 value={testArea}
-                onChange={(e) => setTestArea(e.target.value)}
+                onChange={(e) =>
+                  setTestArea(sanitizePositiveNumber(e.target.value, { allowDecimal: true }))
+                }
                 className="w-full min-h-[42px] bg-white border border-slate-400 rounded-lg px-3 py-2 text-sm font-mono font-bold text-slate-900"
               />
             </div>
@@ -458,11 +486,13 @@ export const ViewSmvMatrix: React.FC<ViewSmvMatrixProps> = ({ onApplyRate }) => 
                     </label>
                     <input
                       id="smv-new-rate"
-                      type="number"
-                      min={1}
+                      type="text"
+                      inputMode="decimal"
                       placeholder="Enter new rate per sqm"
                       value={newRate}
-                      onChange={(e) => setNewRate(e.target.value)}
+                      onChange={(e) =>
+                        setNewRate(sanitizePositiveNumber(e.target.value, { allowDecimal: true }))
+                      }
                       className="w-full min-h-[40px] border border-slate-400 rounded-lg px-3 py-2 font-mono font-bold text-slate-900"
                     />
                   </div>
@@ -473,12 +503,15 @@ export const ViewSmvMatrix: React.FC<ViewSmvMatrixProps> = ({ onApplyRate }) => 
                     </label>
                     <input
                       id="smv-new-level"
-                      type="number"
-                      min={1}
-                      max={100}
+                      type="text"
+                      inputMode="numeric"
                       placeholder="Leave blank to keep current"
                       value={newLevel}
-                      onChange={(e) => setNewLevel(e.target.value)}
+                      onChange={(e) =>
+                        setNewLevel(
+                          sanitizePositiveNumber(e.target.value, { allowDecimal: false, max: 100 })
+                        )
+                      }
                       className="w-full min-h-[40px] border border-slate-400 rounded-lg px-3 py-2 font-mono font-bold text-slate-900"
                     />
                   </div>
@@ -536,11 +569,13 @@ export const ViewSmvMatrix: React.FC<ViewSmvMatrixProps> = ({ onApplyRate }) => 
                     </label>
                     <input
                       id="smv-add-rate"
-                      type="number"
-                      min={1}
+                      type="text"
+                      inputMode="decimal"
                       placeholder="Enter rate per sqm"
                       value={newRate}
-                      onChange={(e) => setNewRate(e.target.value)}
+                      onChange={(e) =>
+                        setNewRate(sanitizePositiveNumber(e.target.value, { allowDecimal: true }))
+                      }
                       className="w-full min-h-[40px] border border-slate-400 rounded-lg px-3 py-2 font-mono font-bold text-slate-900"
                     />
                   </div>
@@ -551,12 +586,15 @@ export const ViewSmvMatrix: React.FC<ViewSmvMatrixProps> = ({ onApplyRate }) => 
                     </label>
                     <input
                       id="smv-add-level"
-                      type="number"
-                      min={1}
-                      max={100}
+                      type="text"
+                      inputMode="numeric"
                       placeholder="e.g. 50"
                       value={newLevel}
-                      onChange={(e) => setNewLevel(e.target.value)}
+                      onChange={(e) =>
+                        setNewLevel(
+                          sanitizePositiveNumber(e.target.value, { allowDecimal: false, max: 100 })
+                        )
+                      }
                       className="w-full min-h-[40px] border border-slate-400 rounded-lg px-3 py-2 font-mono font-bold text-slate-900"
                     />
                   </div>

@@ -4,6 +4,8 @@ import { useRpatis } from '../../context/RpatisContext';
 import { CertificationRequest, CertificationType } from '../../types/rpatis';
 import { AuthenticQrCode } from '../common/AuthenticQrCode';
 import { StatusChip } from '../common/StatusChip';
+import { useConfirmDialog } from '../common/ConfirmActionModal';
+import { sanitizePositiveNumber } from '../../utils/inputSanitizers';
 
 const CERT_TYPES: CertificationType[] = [
   'Certified True Copy of Tax Declaration',
@@ -15,6 +17,7 @@ const CERT_TYPES: CertificationType[] = [
 
 export const ViewCertifications: React.FC = () => {
   const { assessmentRoll, certifications, issueCertification } = useRpatis();
+  const { confirmAction } = useConfirmDialog();
 
   const [certType, setCertType] = useState<CertificationType>(CERT_TYPES[0]);
   const [selectedTd, setSelectedTd] = useState<string>('');
@@ -45,25 +48,44 @@ export const ViewCertifications: React.FC = () => {
   const handleIssue = (e: React.FormEvent) => {
     e.preventDefault();
     if (!canIssue) return;
-    const issued = issueCertification({
-      type: certType,
-      tdNo: isNoProperty ? 'N/A (No Property Held)' : selectedRow?.tdNo || selectedTd,
-      pin: isNoProperty ? 'N/A' : selectedRow?.pin || '',
-      requestorName: requestorName.trim(),
-      purpose: purpose.trim() || 'Taxation / Legal Purposes',
-      proofOfOwnershipVerified: proofChecked,
-      spaVerified: spaChecked,
-      treasuryOrNo: treasuryOrNo.trim().toUpperCase(),
-      feeAmount: feeNum
+    const resolvedTd = isNoProperty ? 'N/A (No Property Held)' : selectedRow?.tdNo || selectedTd;
+    const resolvedOr = treasuryOrNo.trim().toUpperCase();
+
+    confirmAction({
+      title: 'Confirm Certification Issuance',
+      description:
+        'Verify requestor details and Official Receipt reference before issuing this official Assessor certification.',
+      details: [
+        { label: 'Certification Type', value: certType },
+        { label: 'TD Reference', value: resolvedTd },
+        { label: 'Requestor', value: requestorName.trim() },
+        { label: 'Treasury OR No.', value: resolvedOr },
+        { label: 'Certification Fee', value: `₱${feeNum.toFixed(2)}` }
+      ],
+      confirmLabel: 'Confirm & Issue Certification',
+      tone: 'primary',
+      onConfirm: () => {
+        const issued = issueCertification({
+          type: certType,
+          tdNo: resolvedTd,
+          pin: isNoProperty ? 'N/A' : selectedRow?.pin || '',
+          requestorName: requestorName.trim(),
+          purpose: purpose.trim() || 'Taxation / Legal Purposes',
+          proofOfOwnershipVerified: proofChecked,
+          spaVerified: spaChecked,
+          treasuryOrNo: resolvedOr,
+          feeAmount: feeNum
+        });
+        setPreviewCert(issued);
+        setSelectedTd('');
+        setRequestorName('');
+        setPurpose('');
+        setTreasuryOrNo('');
+        setFeeAmount('');
+        setProofChecked(false);
+        setSpaChecked(false);
+      }
     });
-    setPreviewCert(issued);
-    setSelectedTd('');
-    setRequestorName('');
-    setPurpose('');
-    setTreasuryOrNo('');
-    setFeeAmount('');
-    setProofChecked(false);
-    setSpaChecked(false);
   };
 
   return (
@@ -219,11 +241,13 @@ export const ViewCertifications: React.FC = () => {
               </label>
               <input
                 id="cert-fee"
-                type="number"
-                min={1}
+                type="text"
+                inputMode="decimal"
                 placeholder="e.g. 150"
                 value={feeAmount}
-                onChange={(e) => setFeeAmount(e.target.value)}
+                onChange={(e) =>
+                  setFeeAmount(sanitizePositiveNumber(e.target.value, { allowDecimal: true }))
+                }
                 className="w-full min-h-[42px] bg-white border border-slate-400 rounded-lg px-3 py-2 text-xs font-mono font-bold text-slate-900"
               />
             </div>

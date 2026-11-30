@@ -3,6 +3,7 @@ import { Send, Search, CheckCircle2, AlertTriangle, X } from 'lucide-react';
 import { useRpatis } from '../context/RpatisContext';
 import { DocketStatus } from '../types/rpatis';
 import { StatusChip } from './common/StatusChip';
+import { useConfirmDialog } from './common/ConfirmActionModal';
 
 const STATUS_SORT_ORDER: Record<DocketStatus, number> = {
   'Needs Signature': 1,
@@ -17,6 +18,7 @@ const STATUS_SORT_ORDER: Record<DocketStatus, number> = {
 
 export const ViewEndorsementQueue: React.FC = () => {
   const { dockets, endorseDocketsToCapitol } = useRpatis();
+  const { confirmAction } = useConfirmDialog();
   const [activeTab, setActiveTab] = useState<'All' | 'Needs Signature' | 'Under Technical Review' | 'Flagged' | 'Approved'>('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -55,10 +57,25 @@ export const ViewEndorsementQueue: React.FC = () => {
 
   const handleBatchTransmit = () => {
     if (eligibleSelected.length === 0) return;
-    setLastTransmittedCount(eligibleSelected.length);
-    endorseDocketsToCapitol(eligibleSelected);
-    setSelectedIds([]);
-    setShowSuccessModal(true);
+    const batchIds = [...eligibleSelected];
+    confirmAction({
+      title: 'Confirm Capitol Batch Transmission',
+      description:
+        'Verify the exact docket IDs selected before transmitting this endorsement batch to Pili.',
+      details: [
+        { label: 'Selected Count', value: `${batchIds.length} docket(s)` },
+        { label: 'Docket IDs', value: batchIds.join(', ') },
+        { label: 'Destination', value: 'Provincial Capitol, Pili' }
+      ],
+      confirmLabel: 'Confirm Batch Transmission',
+      tone: 'primary',
+      onConfirm: () => {
+        setLastTransmittedCount(batchIds.length);
+        endorseDocketsToCapitol(batchIds);
+        setSelectedIds([]);
+        setShowSuccessModal(true);
+      }
+    });
   };
 
   return (

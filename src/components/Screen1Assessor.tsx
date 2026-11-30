@@ -28,6 +28,7 @@ import {
   PropertyClassification
 } from '../types/rpatis';
 import { StatusChip } from './common/StatusChip';
+import { useConfirmDialog } from './common/ConfirmActionModal';
 import { CollapsibleSidebarLayout } from './layout/CollapsibleSidebarLayout';
 import { ViewEndorsementQueue } from './ViewEndorsementQueue';
 import { ViewLegacyVault } from './ViewLegacyVault';
@@ -38,6 +39,12 @@ import { ViewValidationPinId } from './assessor/ViewValidationPinId';
 import { ViewProblemResolution } from './assessor/ViewProblemResolution';
 import { ViewAssessmentRoll } from './assessor/ViewAssessmentRoll';
 import { ViewCadastralTaxMap } from './assessor/ViewCadastralTaxMap';
+import {
+  isValidPinFormat,
+  sanitizeDigitsOnly,
+  sanitizePinInput,
+  sanitizePositiveNumber
+} from '../utils/inputSanitizers';
 
 const SMV_RATES: Record<PropertyClassification, { subclass: string; unitValue: number; level: number }> = {
   Residential: { subclass: 'R-1 (Residential First Class)', unitValue: 1200, level: 20 },
@@ -103,6 +110,7 @@ type AssessorSubView =
   | 'problems';
 
 export const Screen1Assessor: React.FC = () => {
+  const { confirmAction } = useConfirmDialog();
   const {
     dockets,
     assessmentRoll,
@@ -309,7 +317,7 @@ export const Screen1Assessor: React.FC = () => {
   const unitValNum = Number(unitValue) || 0;
   const floorAreaNum = Number(floorArea) || 0;
   const yearBuiltNum = Number(yearBuilt) || 2026;
-  const depreciationNum = Number(depreciation) || 0;
+  const depreciationNum = Math.min(80, Math.max(0, Number(depreciation) || 0));
 
   const landMarketValue = areaNum * unitValNum;
   const landAssessedValue = (landMarketValue * assessmentLevel) / 100;
@@ -334,7 +342,8 @@ export const Screen1Assessor: React.FC = () => {
   const totalAssessedValue =
     landAssessedValue + buildingAssessedValue + structureAssessedValue + machineryAssessedValue;
 
-  const canSaveOrEndorse = owner.trim().length > 0 && pin.trim().length > 0 && totalMarketValue > 0;
+  const pinIsValid = isValidPinFormat(pin);
+  const canSaveOrEndorse = owner.trim().length > 0 && pinIsValid && totalMarketValue > 0;
 
   const handleSaveDraft = () => {
     if (!canSaveOrEndorse) return null;
@@ -592,7 +601,6 @@ const ASSESSOR_VIEW_LABELS: Record<AssessorSubView, string> = {
           <ViewLegacyVault
             onMigrateToDraft={(newDocket) => {
               applyDocketObjectToForm(newDocket);
-              setActiveSubView('smvEngine');
             }}
           />
         )}
@@ -688,11 +696,18 @@ const ASSESSOR_VIEW_LABELS: Record<AssessorSubView, string> = {
                       <input
                         id="faas-pin"
                         type="text"
+                        inputMode="numeric"
+                        maxLength={24}
                         placeholder="e.g. 024-18-0012-005-22"
                         value={pin}
-                        onChange={(e) => setPin(e.target.value)}
+                        onChange={(e) => setPin(sanitizePinInput(e.target.value))}
                         className="w-full min-h-[40px] bg-white border border-slate-400 rounded-lg px-3 py-2 text-xs font-mono font-bold text-slate-900"
                       />
+                      {pin.length > 0 && !pinIsValid && (
+                        <p className="text-[11px] font-semibold text-red-700 mt-1">
+                          Enter a valid numeric PIN (digits and hyphens only, e.g. 024-18-0012-005-22).
+                        </p>
+                      )}
                     </div>
 
                     <div>
@@ -815,11 +830,13 @@ const ASSESSOR_VIEW_LABELS: Record<AssessorSubView, string> = {
                       </label>
                       <input
                         id="land-area"
-                        type="number"
-                        min={1}
+                        type="text"
+                        inputMode="decimal"
                         placeholder="Enter area in sqm"
                         value={areaSqm}
-                        onChange={(e) => setAreaSqm(e.target.value)}
+                        onChange={(e) =>
+                          setAreaSqm(sanitizePositiveNumber(e.target.value, { allowDecimal: true }))
+                        }
                         className="w-full min-h-[40px] bg-white border border-slate-400 rounded-lg px-3 py-2 text-xs font-mono font-bold text-slate-900"
                       />
                     </div>
@@ -830,11 +847,13 @@ const ASSESSOR_VIEW_LABELS: Record<AssessorSubView, string> = {
                       </label>
                       <input
                         id="unit-rate"
-                        type="number"
-                        min={1}
+                        type="text"
+                        inputMode="decimal"
                         placeholder="Enter rate per sqm"
                         value={unitValue}
-                        onChange={(e) => setUnitValue(e.target.value)}
+                        onChange={(e) =>
+                          setUnitValue(sanitizePositiveNumber(e.target.value, { allowDecimal: true }))
+                        }
                         className="w-full min-h-[40px] bg-white border border-slate-400 rounded-lg px-3 py-2 text-xs font-mono font-bold text-slate-900"
                       />
                     </div>
@@ -893,11 +912,13 @@ const ASSESSOR_VIEW_LABELS: Record<AssessorSubView, string> = {
                         </label>
                         <input
                           id="bldg-area"
-                          type="number"
-                          min={0}
+                          type="text"
+                          inputMode="decimal"
                           placeholder="e.g. 120"
                           value={floorArea}
-                          onChange={(e) => setFloorArea(e.target.value)}
+                          onChange={(e) =>
+                            setFloorArea(sanitizePositiveNumber(e.target.value, { allowDecimal: true }))
+                          }
                           className="w-full min-h-[40px] bg-white border border-slate-400 rounded-lg px-3 py-2 text-xs font-mono font-bold text-slate-900"
                         />
                       </div>
@@ -908,12 +929,12 @@ const ASSESSOR_VIEW_LABELS: Record<AssessorSubView, string> = {
                         </label>
                         <input
                           id="bldg-year"
-                          type="number"
-                          min={1949}
-                          max={2026}
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={4}
                           placeholder="e.g. 2018"
                           value={yearBuilt}
-                          onChange={(e) => setYearBuilt(e.target.value)}
+                          onChange={(e) => setYearBuilt(sanitizeDigitsOnly(e.target.value, 4))}
                           className="w-full min-h-[40px] bg-white border border-slate-400 rounded-lg px-3 py-2 text-xs font-mono font-bold text-slate-900"
                         />
                       </div>
@@ -924,12 +945,15 @@ const ASSESSOR_VIEW_LABELS: Record<AssessorSubView, string> = {
                         </label>
                         <input
                           id="bldg-dep"
-                          type="number"
-                          min={0}
-                          max={80}
-                          placeholder="e.g. 12"
+                          type="text"
+                          inputMode="decimal"
+                          placeholder="e.g. 12 (max 80)"
                           value={depreciation}
-                          onChange={(e) => setDepreciation(e.target.value)}
+                          onChange={(e) =>
+                            setDepreciation(
+                              sanitizePositiveNumber(e.target.value, { allowDecimal: true, max: 80 })
+                            )
+                          }
                           className="w-full min-h-[40px] bg-white border border-slate-400 rounded-lg px-3 py-2 text-xs font-mono font-bold text-slate-900"
                         />
                       </div>
@@ -999,11 +1023,15 @@ const ASSESSOR_VIEW_LABELS: Record<AssessorSubView, string> = {
                         </label>
                         <input
                           id="struct-area"
-                          type="number"
-                          min={0}
+                          type="text"
+                          inputMode="decimal"
                           placeholder="e.g. 85"
                           value={structureAreaOrUnits}
-                          onChange={(e) => setStructureAreaOrUnits(e.target.value)}
+                          onChange={(e) =>
+                            setStructureAreaOrUnits(
+                              sanitizePositiveNumber(e.target.value, { allowDecimal: true })
+                            )
+                          }
                           className="w-full min-h-[40px] bg-white border border-slate-400 rounded-lg px-3 py-2 text-xs font-mono font-bold text-slate-900"
                         />
                       </div>
@@ -1014,12 +1042,14 @@ const ASSESSOR_VIEW_LABELS: Record<AssessorSubView, string> = {
                         </label>
                         <input
                           id="struct-year"
-                          type="number"
-                          min={1949}
-                          max={2026}
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={4}
                           placeholder="e.g. 2020"
                           value={structureYearBuilt}
-                          onChange={(e) => setStructureYearBuilt(e.target.value)}
+                          onChange={(e) =>
+                            setStructureYearBuilt(sanitizeDigitsOnly(e.target.value, 4))
+                          }
                           className="w-full min-h-[40px] bg-white border border-slate-400 rounded-lg px-3 py-2 text-xs font-mono font-bold text-slate-900"
                         />
                       </div>
@@ -1030,11 +1060,15 @@ const ASSESSOR_VIEW_LABELS: Record<AssessorSubView, string> = {
                         </label>
                         <input
                           id="struct-cost"
-                          type="number"
-                          min={0}
+                          type="text"
+                          inputMode="decimal"
                           placeholder="e.g. 350000"
                           value={structureReplacementCost}
-                          onChange={(e) => setStructureReplacementCost(e.target.value)}
+                          onChange={(e) =>
+                            setStructureReplacementCost(
+                              sanitizePositiveNumber(e.target.value, { allowDecimal: true })
+                            )
+                          }
                           className="w-full min-h-[40px] bg-white border border-slate-400 rounded-lg px-3 py-2 text-xs font-mono font-bold text-slate-900"
                         />
                       </div>
@@ -1045,12 +1079,15 @@ const ASSESSOR_VIEW_LABELS: Record<AssessorSubView, string> = {
                         </label>
                         <input
                           id="struct-dep"
-                          type="number"
-                          min={0}
-                          max={80}
-                          placeholder="e.g. 15"
+                          type="text"
+                          inputMode="decimal"
+                          placeholder="e.g. 15 (max 80)"
                           value={structureDepreciation}
-                          onChange={(e) => setStructureDepreciation(e.target.value)}
+                          onChange={(e) =>
+                            setStructureDepreciation(
+                              sanitizePositiveNumber(e.target.value, { allowDecimal: true, max: 80 })
+                            )
+                          }
                           className="w-full min-h-[40px] bg-white border border-slate-400 rounded-lg px-3 py-2 text-xs font-mono font-bold text-slate-900"
                         />
                       </div>
@@ -1148,11 +1185,15 @@ const ASSESSOR_VIEW_LABELS: Record<AssessorSubView, string> = {
                           </label>
                           <input
                             id="mach-cost"
-                            type="number"
-                            min={0}
+                            type="text"
+                            inputMode="decimal"
                             placeholder="e.g. 650000"
                             value={machineryCost}
-                            onChange={(e) => setMachineryCost(e.target.value)}
+                            onChange={(e) =>
+                              setMachineryCost(
+                                sanitizePositiveNumber(e.target.value, { allowDecimal: true })
+                              )
+                            }
                             className="w-full min-h-[40px] bg-white border border-slate-400 rounded-lg px-3 py-2 text-xs font-mono font-bold text-slate-900"
                           />
                         </div>
@@ -1163,12 +1204,14 @@ const ASSESSOR_VIEW_LABELS: Record<AssessorSubView, string> = {
                           </label>
                           <input
                             id="mach-year"
-                            type="number"
-                            min={1949}
-                            max={2026}
+                            type="text"
+                            inputMode="numeric"
+                            maxLength={4}
                             placeholder="e.g. 2022"
                             value={machineryYearAcquired}
-                            onChange={(e) => setMachineryYearAcquired(e.target.value)}
+                            onChange={(e) =>
+                              setMachineryYearAcquired(sanitizeDigitsOnly(e.target.value, 4))
+                            }
                             className="w-full min-h-[40px] bg-white border border-slate-400 rounded-lg px-3 py-2 text-xs font-mono font-bold text-slate-900"
                           />
                         </div>
@@ -1179,12 +1222,18 @@ const ASSESSOR_VIEW_LABELS: Record<AssessorSubView, string> = {
                           </label>
                           <input
                             id="mach-dep"
-                            type="number"
-                            min={0}
-                            max={80}
+                            type="text"
+                            inputMode="decimal"
                             placeholder="0–80 (20% residual floor)"
                             value={machineryDepreciation}
-                            onChange={(e) => setMachineryDepreciation(e.target.value)}
+                            onChange={(e) =>
+                              setMachineryDepreciation(
+                                sanitizePositiveNumber(e.target.value, {
+                                  allowDecimal: true,
+                                  max: 80
+                                })
+                              )
+                            }
                             className="w-full min-h-[40px] bg-white border border-slate-400 rounded-lg px-3 py-2 text-xs font-mono font-bold text-slate-900"
                           />
                         </div>
@@ -1207,7 +1256,31 @@ const ASSESSOR_VIEW_LABELS: Record<AssessorSubView, string> = {
                   <button
                     type="button"
                     disabled={!canSaveOrEndorse}
-                    onClick={handleSaveDraft}
+                    onClick={() =>
+                      confirmAction({
+                        title: 'Confirm Appraisal Draft Save',
+                        description:
+                          'Please verify the computed market and assessed values before saving this FAAS appraisal draft.',
+                        details: [
+                          { label: 'Declared Owner', value: owner.trim() },
+                          { label: 'PIN', value: pin.trim() },
+                          { label: 'Classification', value: `${classification} (${assessmentLevel}%)` },
+                          {
+                            label: 'Total Market Value',
+                            value: `₱${totalMarketValue.toLocaleString('en-PH', { minimumFractionDigits: 2 })}`
+                          },
+                          {
+                            label: 'Total Assessed Value',
+                            value: `₱${totalAssessedValue.toLocaleString('en-PH', { minimumFractionDigits: 2 })}`
+                          }
+                        ],
+                        confirmLabel: 'Confirm & Save Draft',
+                        tone: 'primary',
+                        onConfirm: () => {
+                          handleSaveDraft();
+                        }
+                      })
+                    }
                     className="min-h-[44px] px-4 py-2.5 bg-white border-2 border-slate-900 text-slate-900 hover:bg-slate-100 disabled:border-slate-300 disabled:text-slate-400 disabled:hover:bg-white rounded-lg text-xs font-bold flex items-center gap-2 transition-colors"
                   >
                     <Save className="w-4 h-4" aria-hidden="true" />
@@ -1217,13 +1290,31 @@ const ASSESSOR_VIEW_LABELS: Record<AssessorSubView, string> = {
                   <button
                     type="button"
                     disabled={!canSaveOrEndorse}
-                    onClick={() => {
-                      const savedId = handleSaveDraft();
-                      if (savedId) {
-                        endorseDocketsToCapitol([savedId]);
-                        setActiveSubView('queue');
-                      }
-                    }}
+                    onClick={() =>
+                      confirmAction({
+                        title: 'Confirm Capitol Endorsement',
+                        description:
+                          'Saving and endorsing transmits this FAAS docket to the Provincial Capitol Technical Review Unit (Pili).',
+                        details: [
+                          { label: 'Declared Owner', value: owner.trim() },
+                          { label: 'PIN', value: pin.trim() },
+                          { label: 'Transaction', value: transactionType },
+                          {
+                            label: 'Total Assessed Value',
+                            value: `₱${totalAssessedValue.toLocaleString('en-PH', { minimumFractionDigits: 2 })}`
+                          },
+                          { label: 'Destination', value: 'Provincial Capitol, Pili' }
+                        ],
+                        confirmLabel: 'Confirm & Endorse to Pili',
+                        tone: 'emerald',
+                        onConfirm: () => {
+                          const savedId = handleSaveDraft();
+                          if (savedId) {
+                            endorseDocketsToCapitol([savedId]);
+                          }
+                        }
+                      })
+                    }
                     className="min-h-[44px] px-5 py-2.5 bg-slate-900 hover:bg-black disabled:bg-slate-300 disabled:text-slate-600 text-white rounded-lg text-xs font-bold flex items-center gap-2 shadow-sm transition-colors"
                   >
                     <Send className="w-4 h-4 text-emerald-400" aria-hidden="true" />
@@ -1234,16 +1325,16 @@ const ASSESSOR_VIEW_LABELS: Record<AssessorSubView, string> = {
 
               {/* Right: Live Electronic Tax Declaration Draft Preview */}
               <div className="xl:col-span-5 bg-white rounded-xl border-2 border-slate-800 shadow-sm p-5 space-y-4">
-                <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-                  <div>
+                <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-3">
+                  <div className="min-w-0">
                     <div className="text-xs font-bold uppercase tracking-wider text-slate-600">
                       Republic of the Philippines • Municipality of Pasacao
                     </div>
-                    <h2 className="text-sm font-extrabold text-slate-900 mt-0.5">
+                    <h2 className="text-sm font-extrabold text-slate-900 mt-0.5 leading-snug">
                       TAX DECLARATION OF REAL PROPERTY (DRAFT)
                     </h2>
                   </div>
-                  <span className="bg-amber-100 text-amber-950 border border-amber-500 px-2.5 py-1 rounded text-xs font-bold">
+                  <span className="shrink-0 whitespace-nowrap bg-amber-100 text-amber-950 border border-amber-500 px-2.5 py-1 rounded-md text-[11px] font-bold tracking-wide leading-tight">
                     DRAFT PREVIEW
                   </span>
                 </div>

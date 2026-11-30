@@ -2,8 +2,10 @@ import React, { useState } from 'react';
 import { Wrench, AlertTriangle, Send, CheckCircle2 } from 'lucide-react';
 import { useRpatis } from '../../context/RpatisContext';
 import { StatusChip } from '../common/StatusChip';
+import { useConfirmDialog } from '../common/ConfirmActionModal';
 
 export const ViewProblemResolution: React.FC = () => {
+  const { confirmAction } = useConfirmDialog();
   const {
     dockets,
     problemTickets,
@@ -33,15 +35,29 @@ export const ViewProblemResolution: React.FC = () => {
   const handleLogTicket = (e: React.FormEvent) => {
     e.preventDefault();
     if (!refNo.trim() || !clientName.trim() || !description.trim()) return;
-    logAssessmentProblem({
-      referenceNo: refNo.trim().toUpperCase(),
-      category,
-      clientName: clientName.trim(),
-      description: description.trim()
+    const resolvedRef = refNo.trim().toUpperCase();
+    confirmAction({
+      title: 'Confirm Problem Ticket Submission',
+      description: 'Log this client assessment concern into the Assessor Resolution Log?',
+      details: [
+        { label: 'TD / PIN Reference', value: resolvedRef },
+        { label: 'Category', value: category },
+        { label: 'Taxpayer / Client', value: clientName.trim() }
+      ],
+      confirmLabel: 'Confirm & Log Ticket',
+      tone: 'primary',
+      onConfirm: () => {
+        logAssessmentProblem({
+          referenceNo: resolvedRef,
+          category,
+          clientName: clientName.trim(),
+          description: description.trim()
+        });
+        setRefNo('');
+        setClientName('');
+        setDescription('');
+      }
     });
-    setRefNo('');
-    setClientName('');
-    setDescription('');
   };
 
   return (
@@ -110,8 +126,22 @@ export const ViewProblemResolution: React.FC = () => {
                     onClick={() => {
                       const note = resubmitNotes[d.id]?.trim();
                       if (!note) return;
-                      resubmitFlaggedDocket(d.id, note);
-                      setResubmitNotes((prev) => ({ ...prev, [d.id]: '' }));
+                      confirmAction({
+                        title: 'Confirm Capitol Deficiency Resubmission',
+                        description:
+                          'Upload your corrective action note and resubmit this flagged docket to the Provincial Capitol queue?',
+                        details: [
+                          { label: 'Docket ID', value: d.id },
+                          { label: 'Declared Owner', value: d.owner },
+                          { label: 'Corrective Action', value: note }
+                        ],
+                        confirmLabel: 'Confirm & Resubmit to Capitol',
+                        tone: 'primary',
+                        onConfirm: () => {
+                          resubmitFlaggedDocket(d.id, note);
+                          setResubmitNotes((prev) => ({ ...prev, [d.id]: '' }));
+                        }
+                      });
                     }}
                     className="min-h-[42px] px-4 py-2 bg-slate-900 hover:bg-black disabled:bg-slate-300 disabled:text-slate-600 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-2 shrink-0"
                   >
@@ -239,12 +269,22 @@ export const ViewProblemResolution: React.FC = () => {
                     {t.status === 'Open' && (
                       <button
                         type="button"
-                        onClick={() =>
-                          resolveAssessmentProblem(
-                            t.id,
-                            'Verified against Provincial SMV Ordinance 2024-08 and explained to taxpayer.'
-                          )
-                        }
+                        onClick={() => {
+                          const defaultResolution =
+                            'Verified against Provincial SMV Ordinance 2024-08 and explained to taxpayer.';
+                          confirmAction({
+                            title: 'Confirm Assessment Ticket Resolution',
+                            description: 'Mark this client assessment ticket as resolved?',
+                            details: [
+                              { label: 'Ticket ID', value: t.id },
+                              { label: 'Reference', value: t.referenceNo },
+                              { label: 'Resolution Note', value: defaultResolution }
+                            ],
+                            confirmLabel: 'Confirm & Mark Resolved',
+                            tone: 'emerald',
+                            onConfirm: () => resolveAssessmentProblem(t.id, defaultResolution)
+                          });
+                        }}
                         className="min-h-[34px] px-3 py-1 bg-emerald-800 hover:bg-emerald-900 text-white rounded-lg text-xs font-bold"
                       >
                         Mark Resolved

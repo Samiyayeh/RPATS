@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Building2 } from 'lucide-react';
 import { RpatisProvider, useRpatis } from './context/RpatisContext';
+import { ConfirmDialogProvider } from './components/common/ConfirmActionModal';
 import { LoginGateway } from './components/auth/LoginGateway';
 import { RoleLayout } from './components/layout/RoleLayout';
 import { Screen1Assessor } from './components/Screen1Assessor';
@@ -97,7 +98,9 @@ const RoleBasedRouter: React.FC = () => {
 export default function App() {
   return (
     <RpatisProvider>
-      <RoleBasedRouter />
+      <ConfirmDialogProvider>
+        <RoleBasedRouter />
+      </ConfirmDialogProvider>
     </RpatisProvider>
   );
 }

@@ -3,6 +3,7 @@ import { ZoomIn, ZoomOut, AlertTriangle, ArrowRight, ChevronLeft, ChevronRight }
 import { useRpatis } from '../context/RpatisContext';
 import { DocketStatus } from '../types/rpatis';
 import { StatusChip } from './common/StatusChip';
+import { useConfirmDialog } from './common/ConfirmActionModal';
 
 const CAPITOL_INSPECTION_ORDER: Record<DocketStatus, number> = {
   'Under Technical Review': 1,
@@ -25,6 +26,7 @@ export const Screen2CapitolInspection: React.FC<Screen2InspectionProps> = ({
   onOpenFlagModal
 }) => {
   const { dockets, activeDocketId, setActiveDocketId, forwardDocketToSignoff } = useRpatis();
+  const { confirmAction } = useConfirmDialog();
 
   const sortedDockets = [...dockets].sort((a, b) => {
     const diff =
@@ -86,10 +88,28 @@ export const Screen2CapitolInspection: React.FC<Screen2InspectionProps> = ({
             <button
               type="button"
               disabled={hasUnresolvedBlocker}
-              onClick={() => {
-                forwardDocketToSignoff(activeDocket.id);
-                onForwardToSignoff?.();
-              }}
+              onClick={() =>
+                confirmAction({
+                  title: 'Confirm Forwarding to Chief Approver',
+                  description:
+                    'Forward this reviewed municipal docket to the Provincial Assessor for final RA 7160 Section 202 CIS sign-off?',
+                  details: [
+                    { label: 'Docket ID', value: activeDocket.id },
+                    { label: 'Declarant', value: activeDocket.owner },
+                    {
+                      label: 'Assessed Value',
+                      value: `₱${activeDocket.assessedValue.toLocaleString('en-PH', { minimumFractionDigits: 2 })}`
+                    },
+                    { label: 'Statutory Checks', value: '4 / 4 Verified' }
+                  ],
+                  confirmLabel: 'Confirm & Forward to Sign-Off',
+                  tone: 'indigo',
+                  onConfirm: () => {
+                    forwardDocketToSignoff(activeDocket.id);
+                    onForwardToSignoff?.();
+                  }
+                })
+              }
               className="min-h-[42px] px-4 py-2 bg-indigo-900 hover:bg-indigo-950 disabled:bg-slate-300 disabled:text-slate-600 text-white text-xs font-bold rounded-lg flex items-center gap-2"
             >
               <span>Forward to Provincial Assessor Sign-Off</span>
@@ -130,7 +150,7 @@ export const Screen2CapitolInspection: React.FC<Screen2InspectionProps> = ({
               className="min-h-[40px] px-3 py-1.5 border border-slate-400 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:hover:bg-white rounded-lg text-xs font-bold text-slate-800 inline-flex items-center gap-1"
             >
               <ChevronLeft className="w-4 h-4" aria-hidden="true" />
-              <span>Prev</span>
+              <span>Previous</span>
             </button>
             <button
               type="button"

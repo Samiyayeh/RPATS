@@ -3,6 +3,7 @@ import { Landmark, Receipt, CheckCircle2, AlertCircle } from 'lucide-react';
 import { useRpatis } from '../../context/RpatisContext';
 import { LienAnnotationRecord } from '../../types/rpatis';
 import { StatusChip } from '../common/StatusChip';
+import { useConfirmDialog } from '../common/ConfirmActionModal';
 
 const LIEN_STATUS_ORDER: Record<LienAnnotationRecord['status'], number> = {
   'Pending Prov. Co-Sign': 1,
@@ -12,6 +13,7 @@ const LIEN_STATUS_ORDER: Record<LienAnnotationRecord['status'], number> = {
 
 export const ViewLiensMortgages: React.FC = () => {
   const { assessmentRoll, lienAnnotations, recordLienAnnotation } = useRpatis();
+  const { confirmAction } = useConfirmDialog();
 
   const [action, setAction] = useState<'Annotate Mortgage' | 'Cancel Mortgage'>('Annotate Mortgage');
   const [selectedTd, setSelectedTd] = useState('');
@@ -33,19 +35,39 @@ export const ViewLiensMortgages: React.FC = () => {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!canSubmit || !selectedRow) return;
-    recordLienAnnotation({
-      action,
-      tdNo: selectedRow.tdNo,
-      pin: selectedRow.pin,
-      ownerName: selectedRow.ownerFull,
-      mortgageeBank: mortgageeBank.trim(),
-      noticeRefNo: noticeRefNo.trim().toUpperCase(),
-      annotationOrNo: annotationOrNo.trim().toUpperCase()
+    const targetRow = selectedRow;
+    const resolvedNotice = noticeRefNo.trim().toUpperCase();
+    const resolvedOr = annotationOrNo.trim().toUpperCase();
+
+    confirmAction({
+      title: `Confirm ${action}`,
+      description:
+        'Verify the property parcel, bank notice, and Treasury OR before recording this encumbrance action.',
+      details: [
+        { label: 'Action', value: action },
+        { label: 'TD No.', value: targetRow.tdNo },
+        { label: 'Declared Owner', value: targetRow.ownerFull },
+        { label: 'Bank / Mortgagee', value: mortgageeBank.trim() },
+        { label: 'Annotation OR No.', value: resolvedOr }
+      ],
+      confirmLabel: 'Confirm & Record Entry',
+      tone: 'primary',
+      onConfirm: () => {
+        recordLienAnnotation({
+          action,
+          tdNo: targetRow.tdNo,
+          pin: targetRow.pin,
+          ownerName: targetRow.ownerFull,
+          mortgageeBank: mortgageeBank.trim(),
+          noticeRefNo: resolvedNotice,
+          annotationOrNo: resolvedOr
+        });
+        setSelectedTd('');
+        setMortgageeBank('');
+        setNoticeRefNo('');
+        setAnnotationOrNo('');
+      }
     });
-    setSelectedTd('');
-    setMortgageeBank('');
-    setNoticeRefNo('');
-    setAnnotationOrNo('');
   };
 
   return (

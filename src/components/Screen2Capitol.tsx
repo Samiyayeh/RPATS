@@ -55,7 +55,6 @@ export const Screen2Capitol: React.FC = () => {
     setSelectedDiscrepancies([]);
     setDiscrepancyRemarks('');
     setShowDeficiencyModal(false);
-    setActiveMenu('deficiencies');
   };
 
   return (
@@ -166,7 +165,6 @@ export const Screen2Capitol: React.FC = () => {
 
         {activeMenu === 'inspection' && (
           <Screen2CapitolInspection
-            onForwardToSignoff={() => setActiveMenu('signoff')}
             onOpenFlagModal={() => setShowDeficiencyModal(true)}
           />
         )}
