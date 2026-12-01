@@ -75,7 +75,7 @@ export const Screen3TreasuryDashboard: React.FC<TreasuryDashboardProps> = ({ onS
       </div>
 
       {/* KPI Metrics + Zeigarnik Progress Bar */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="bg-white p-4 rounded-xl border border-slate-300 shadow-2xs">
           <div className="text-xs font-bold text-slate-600 uppercase">Settled Roll Collections</div>
           <div className="text-2xl font-extrabold text-slate-900 font-mono mt-1">
@@ -96,12 +96,6 @@ export const Screen3TreasuryDashboard: React.FC<TreasuryDashboardProps> = ({ onS
           <div className="text-xs font-bold text-slate-600 uppercase">Unpaid / Partial Parcels</div>
           <div className="text-2xl font-extrabold text-amber-800 font-mono mt-1">{unpaidCount} Accounts</div>
           <p className="text-xs text-slate-600 mt-1">Eligible for Q1 10% discount</p>
-        </div>
-
-        <div className="bg-white p-4 rounded-xl border border-slate-300 shadow-2xs">
-          <div className="text-xs font-bold text-slate-600 uppercase">Inter-Office Sync Latency</div>
-          <div className="text-2xl font-extrabold text-slate-900 font-mono mt-1">&lt; 1.0 sec</div>
-          <p className="text-xs text-emerald-800 font-semibold mt-1">Zero batch Excel uploads</p>
         </div>
       </div>
 
