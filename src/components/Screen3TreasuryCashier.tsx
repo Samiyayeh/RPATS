@@ -1,10 +1,29 @@
 import React, { useEffect, useState } from 'react';
-import { Receipt, ShieldCheck, AlertTriangle, X, Search } from 'lucide-react';
-import { AssessmentRollRow } from '../types/rpatis';
+import {
+  Receipt,
+  ShieldCheck,
+  AlertTriangle,
+  X,
+  Search,
+  CheckCircle2,
+  FileCheck,
+  ClipboardList
+} from 'lucide-react';
+import {
+  AssessmentRollRow,
+  TreasuryBillingMode,
+  TreasuryPaymentMethod
+} from '../types/rpatis';
 import { useRpatis } from '../context/RpatisContext';
 import { StatusChip } from './common/StatusChip';
 import { TaxpayerLookupMatches } from './common/TaxpayerLookupMatches';
 import { sanitizePositiveNumber } from '../utils/inputSanitizers';
+import {
+  CURRENT_TAX_YEAR,
+  TreasuryBillingComputation,
+  computeTreasuryBilling,
+  formatBillingModeLabel
+} from '../utils/treasuryBilling';
 
 const CASHIER_ROLL_STATUS_ORDER: Record<AssessmentRollRow['paymentStatus'], number> = {
   Unpaid: 1,
@@ -14,43 +33,85 @@ const CASHIER_ROLL_STATUS_ORDER: Record<AssessmentRollRow['paymentStatus'], numb
 
 interface CashierProps {
   row: AssessmentRollRow;
-  netDue: number;
-  onSelectRow?: (tdNo: string, computedNetDue: number) => void;
-  onPaymentSettled?: (orNo: string, clearanceNo: string) => void;
+  billingComputation: TreasuryBillingComputation;
+  onModeChange?: (mode: TreasuryBillingMode) => void;
+  onAdvanceYearsChange?: (years: number) => void;
+  onSelectRow?: (tdNo: string) => void;
+  onPaymentSettled?: (orNo: string, clearanceNo: string, amountPaid: number) => void;
+  onViewClearance?: () => void;
+  onViewLogs?: () => void;
 }
 
 export const Screen3TreasuryCashier: React.FC<CashierProps> = ({
   row,
-  netDue,
+  billingComputation,
+  onModeChange,
+  onAdvanceYearsChange,
   onSelectRow,
-  onPaymentSettled
+  onPaymentSettled,
+  onViewClearance,
+  onViewLogs
 }) => {
-  const { currentUser, assessmentRoll, recordTreasuryPayment } = useRpatis();
+  const {
+    currentUser,
+    assessmentRoll,
+    treasuryPaymentLogs,
+    recordTreasuryPayment,
+    logTreasuryPaymentEvent
+  } = useRpatis();
 
-  const collectibleRoll = assessmentRoll.filter((item) => item.paymentStatus !== 'Paid');
-  const displayRow =
-    row.paymentStatus === 'Paid' && collectibleRoll.length > 0 ? collectibleRoll[0] : row;
-  const effectiveNetDue =
-    displayRow.tdNo === row.tdNo ? netDue : Math.round(displayRow.totalTaxDue * 0.9);
+  const displayRow = row;
+  const isCurrentYearPaid = displayRow.paymentStatus === 'Paid';
+  const effectiveMode: TreasuryBillingMode = isCurrentYearPaid
+    ? 'Advance'
+    : billingComputation.mode;
+  const activeComputation = computeTreasuryBilling(
+    displayRow,
+    effectiveMode,
+    billingComputation.advanceYearsCount || 1
+  );
+  const effectiveNetDue = activeComputation.netPayable;
 
+  const [rollScope, setRollScope] = useState<'collectible' | 'all'>(
+    effectiveMode === 'Advance' || isCurrentYearPaid ? 'all' : 'collectible'
+  );
   const [payorName, setPayorName] = useState(displayRow.ownerFull);
   const [payorLookupDismissed, setPayorLookupDismissed] = useState(true);
-  const [paymentMethod, setPaymentMethod] = useState<'Cash' | 'LandBank' | 'Check'>('Cash');
+  const [paymentMethod, setPaymentMethod] = useState<TreasuryPaymentMethod>('Cash');
   const [tenderedAmount, setTenderedAmount] = useState('');
   const [showConfirmModal, setShowConfirmModal] = useState(false);
-
   const [rollSearch, setRollSearch] = useState('');
+  const [lastSettledReceipt, setLastSettledReceipt] = useState<{
+    orNo: string;
+    clearanceNo: string;
+    tdNo: string;
+    amountPaid: number;
+    yearRangeLabel: string;
+    isAdvance: boolean;
+  } | null>(null);
 
   useEffect(() => {
     setPayorName(displayRow.ownerFull);
     setPayorLookupDismissed(true);
     setTenderedAmount('');
+    setLastSettledReceipt(null);
   }, [displayRow.tdNo, displayRow.ownerFull]);
+
+  useEffect(() => {
+    if (effectiveMode === 'Advance' || isCurrentYearPaid) {
+      setRollScope('all');
+    }
+  }, [effectiveMode, isCurrentYearPaid]);
+
+  const scopedRoll =
+    rollScope === 'all'
+      ? assessmentRoll
+      : assessmentRoll.filter((item) => item.paymentStatus !== 'Paid');
 
   const cleanQuery = rollSearch.trim().toLowerCase();
   const normQuery = cleanQuery.replace(/[-\s]/g, '');
 
-  const sortedRollMatches = collectibleRoll
+  const sortedRollMatches = scopedRoll
     .filter((item) => {
       if (!cleanQuery) return true;
       return (
@@ -76,9 +137,55 @@ export const Screen3TreasuryCashier: React.FC<CashierProps> = ({
   const isInsufficient = hasTender && tenderedNum < effectiveNetDue;
   const canConfirmStep1 =
     payorName.trim().length > 0 && hasTender && tenderedNum >= effectiveNetDue;
+
   const tdDigits = displayRow.tdNo.replace(/\D/g, '').slice(-4).padStart(4, '0');
-  const candidateOrNo = `OR-2026-${String(993841 + Math.floor(displayRow.assessedValue % 90))}`;
+  const candidateOrNo = `OR-2026-${String(993841 + treasuryPaymentLogs.length + 1)}`;
   const candidateClearance = `TC-PAS-2026-${tdDigits}`;
+
+  const handleOpenStep2Review = () => {
+    if (!canConfirmStep1) return;
+    logTreasuryPaymentEvent({
+      stage: 'CASHIER_REVIEWED',
+      stageLabel: 'Cashier Review',
+      tdNo: displayRow.tdNo,
+      pin: displayRow.pin,
+      ownerName: displayRow.ownerFull,
+      payorName: payorName.trim(),
+      barangay: displayRow.barangay,
+      paymentMode: activeComputation.mode,
+      coveredYears: activeComputation.coveredYears,
+      isAdvancePayment: activeComputation.isAdvancePayment,
+      paymentMethod,
+      grossAmount: activeComputation.grossTotal,
+      adjustmentAmount: activeComputation.totalAdjustment,
+      netAmount: effectiveNetDue,
+      tenderedAmount: tenderedNum,
+      changeAmount: changeDue,
+      orNo: candidateOrNo,
+      notes: `Step 1 review opened for ${activeComputation.yearRangeLabel} (${formatBillingModeLabel(activeComputation.mode)}) via ${paymentMethod}.`
+    });
+    setShowConfirmModal(true);
+  };
+
+  const handleCancelStep2 = () => {
+    logTreasuryPaymentEvent({
+      stage: 'PAYMENT_CANCELLED',
+      stageLabel: 'Settlement Cancelled',
+      tdNo: displayRow.tdNo,
+      pin: displayRow.pin,
+      ownerName: displayRow.ownerFull,
+      payorName: payorName.trim() || displayRow.ownerFull,
+      barangay: displayRow.barangay,
+      paymentMode: activeComputation.mode,
+      coveredYears: activeComputation.coveredYears,
+      isAdvancePayment: activeComputation.isAdvancePayment,
+      paymentMethod,
+      netAmount: effectiveNetDue,
+      orNo: candidateOrNo,
+      notes: `Cashier cancelled Step 2 confirmation modal to edit tender or particulars.`
+    });
+    setShowConfirmModal(false);
+  };
 
   const handleFinalConfirm = () => {
     if (!canConfirmStep1) return;
@@ -87,10 +194,29 @@ export const Screen3TreasuryCashier: React.FC<CashierProps> = ({
       payorName.trim(),
       effectiveNetDue,
       candidateOrNo,
-      candidateClearance
+      candidateClearance,
+      {
+        paymentMode: activeComputation.mode,
+        coveredYears: activeComputation.coveredYears,
+        isAdvancePayment: activeComputation.isAdvancePayment,
+        paymentMethod,
+        grossAmount: activeComputation.grossTotal,
+        adjustmentAmount: activeComputation.totalAdjustment,
+        tenderedAmount: tenderedNum,
+        changeAmount: changeDue
+      }
     );
+    setLastSettledReceipt({
+      orNo: candidateOrNo,
+      clearanceNo: candidateClearance,
+      tdNo: displayRow.tdNo,
+      amountPaid: effectiveNetDue,
+      yearRangeLabel: activeComputation.yearRangeLabel,
+      isAdvance: activeComputation.isAdvancePayment
+    });
+    setTenderedAmount('');
     setShowConfirmModal(false);
-    onPaymentSettled && onPaymentSettled(candidateOrNo, candidateClearance);
+    onPaymentSettled?.(candidateOrNo, candidateClearance, effectiveNetDue);
   };
 
   return (
@@ -101,17 +227,70 @@ export const Screen3TreasuryCashier: React.FC<CashierProps> = ({
             Municipal Treasury &gt; Cashier Window #3 &gt; {displayRow.tdNo}
           </div>
           <h1 className="text-lg font-bold text-slate-900 mt-0.5">
-            Cashier Payment Window #3 • Form 56 Collection
+            Cashier Payment Window #3 • Form 56 &amp; Advance Collection
           </h1>
           <p className="text-xs text-slate-600 mt-0.5">
             Two-step financial settlement required before Official Receipt Form 56 and Tax Clearance issuance.
           </p>
         </div>
-        <StatusChip status={displayRow.paymentStatus} size="md" />
+        <div className="flex flex-wrap items-center gap-2">
+          {displayRow.paidThroughYear && displayRow.paidThroughYear > CURRENT_TAX_YEAR && (
+            <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-indigo-50 border border-indigo-400 text-indigo-950">
+              Paid thru CY {displayRow.paidThroughYear}
+            </span>
+          )}
+          <StatusChip status={displayRow.paymentStatus} size="md" />
+        </div>
       </div>
 
+      {lastSettledReceipt && lastSettledReceipt.tdNo === displayRow.tdNo && (
+        <div
+          role="status"
+          className="bg-emerald-50 border-2 border-emerald-600 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3"
+        >
+          <div className="flex items-start gap-2.5 text-xs text-emerald-950">
+            <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" aria-hidden="true" />
+            <div>
+              <div className="font-bold text-sm">
+                {lastSettledReceipt.isAdvance
+                  ? `Advance Payment Settled (${lastSettledReceipt.yearRangeLabel})`
+                  : `Payment Settled (${lastSettledReceipt.yearRangeLabel})`}
+              </div>
+              <p className="mt-0.5">
+                Posted <strong>₱{lastSettledReceipt.amountPaid.toLocaleString('en-PH', { minimumFractionDigits: 2 })}</strong> under{' '}
+                <strong className="font-mono">{lastSettledReceipt.orNo}</strong> &bull; Clearance{' '}
+                <strong className="font-mono">{lastSettledReceipt.clearanceNo}</strong>. Recorded in Payment Process Logs.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {onViewClearance && (
+              <button
+                type="button"
+                onClick={onViewClearance}
+                className="min-h-[38px] px-3.5 py-1.5 bg-emerald-800 hover:bg-emerald-900 text-white rounded-lg text-xs font-bold inline-flex items-center gap-1.5"
+              >
+                <FileCheck className="w-4 h-4" aria-hidden="true" />
+                <span>View Tax Clearance</span>
+              </button>
+            )}
+            {onViewLogs && (
+              <button
+                type="button"
+                onClick={onViewLogs}
+                className="min-h-[38px] px-3.5 py-1.5 bg-white border border-emerald-700 hover:bg-emerald-100 text-emerald-950 rounded-lg text-xs font-bold inline-flex items-center gap-1.5"
+              >
+                <ClipboardList className="w-4 h-4" aria-hidden="true" />
+                <span>View Payment Logs</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-        {/* Left: Collectible Unpaid / Partial Roll Queue */}
+        {/* Left: Assessment Roll Queue */}
         <div className="xl:col-span-3 bg-white rounded-xl border border-slate-300 shadow-2xs overflow-hidden">
           <div className="p-3.5 border-b border-slate-200 bg-slate-50 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
@@ -119,13 +298,38 @@ export const Screen3TreasuryCashier: React.FC<CashierProps> = ({
                 Select Account to Settle
               </h2>
               <span className="font-mono text-[11px] font-bold text-slate-600">
-                {sortedRollMatches.length}/{collectibleRoll.length}
+                {sortedRollMatches.length}/{scopedRoll.length}
               </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Filter cashier roll">
+              <button
+                type="button"
+                onClick={() => setRollScope('collectible')}
+                className={`min-h-[32px] px-2 py-1 rounded text-[11px] font-bold border ${
+                  rollScope === 'collectible'
+                    ? 'bg-slate-900 text-white border-slate-900'
+                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                }`}
+              >
+                Unpaid / Partial
+              </button>
+              <button
+                type="button"
+                onClick={() => setRollScope('all')}
+                className={`min-h-[32px] px-2 py-1 rounded text-[11px] font-bold border ${
+                  rollScope === 'all'
+                    ? 'bg-indigo-800 text-white border-indigo-800'
+                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                }`}
+              >
+                All / Advance Pay
+              </button>
             </div>
 
             <div>
               <label htmlFor="cashier-roll-search" className="sr-only">
-                Search Unpaid or Partial Assessment Roll
+                Search Assessment Roll
               </label>
               <div className="relative">
                 <Search
@@ -146,18 +350,22 @@ export const Screen3TreasuryCashier: React.FC<CashierProps> = ({
 
           {sortedRollMatches.length === 0 ? (
             <div className="p-5 text-center text-xs text-slate-600">
-              No unpaid or partial accounts match your search.
+              No matching accounts found.
             </div>
           ) : (
             <div className="divide-y divide-slate-200 max-h-[540px] overflow-y-auto">
               {sortedRollMatches.map((item) => {
                 const isSelected = item.tdNo === displayRow.tdNo;
-                const q1Due = Math.round(item.totalTaxDue * 0.9);
+                const previewComp = computeTreasuryBilling(
+                  item,
+                  item.paymentStatus === 'Paid' ? 'Advance' : 'Q1',
+                  1
+                );
                 return (
                   <button
                     key={item.tdNo}
                     type="button"
-                    onClick={() => onSelectRow && onSelectRow(item.tdNo, q1Due)}
+                    onClick={() => onSelectRow?.(item.tdNo)}
                     className={`w-full text-left p-3 transition-colors space-y-1 border-l-4 ${
                       isSelected
                         ? 'bg-emerald-50/70 border-l-emerald-800'
@@ -171,7 +379,9 @@ export const Screen3TreasuryCashier: React.FC<CashierProps> = ({
                     <div className="text-xs font-bold text-slate-900 truncate">{item.ownerFull}</div>
                     <div className="flex items-center justify-between text-[11px] text-slate-600 font-mono">
                       <span>Brgy. {item.barangay}</span>
-                      <span className="font-bold text-slate-900">₱{q1Due.toLocaleString()}</span>
+                      <span className="font-bold text-slate-900">
+                        ₱{previewComp.netPayable.toLocaleString()}
+                      </span>
                     </div>
                   </button>
                 );
@@ -218,13 +428,82 @@ export const Screen3TreasuryCashier: React.FC<CashierProps> = ({
               }}
             />
 
-            <div className="p-3 bg-slate-50 border border-slate-300 rounded-lg text-xs flex items-center justify-between">
-              <span className="font-semibold text-slate-800">
-                Full Year 2026 Assessment ({displayRow.tdNo})
+            {/* Payment Mode & Advance Horizon */}
+            <div className="space-y-2 pt-1">
+              <span className="block text-xs font-bold text-slate-800">
+                Payment Mode &amp; Coverage
               </span>
-              <span className="font-mono font-bold text-slate-900 text-sm">
-                ₱{effectiveNetDue.toLocaleString('en-PH', { minimumFractionDigits: 2 })}
-              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    { id: 'Q1', label: 'Q1 (-10%)', disabled: isCurrentYearPaid },
+                    { id: 'Regular', label: 'Regular (0%)', disabled: isCurrentYearPaid },
+                    { id: 'Delinquent', label: 'Delinquent (+4%)', disabled: isCurrentYearPaid },
+                    { id: 'Advance', label: 'Advance (-20%)', disabled: false }
+                  ] as const
+                ).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    disabled={m.disabled}
+                    onClick={() => onModeChange?.(m.id)}
+                    className={`min-h-[34px] px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
+                      effectiveMode === m.id
+                        ? m.id === 'Advance'
+                          ? 'bg-indigo-800 text-white border-indigo-800'
+                          : 'bg-slate-900 text-white border-slate-900'
+                        : 'bg-white text-slate-800 border-slate-300 hover:bg-slate-100 disabled:bg-slate-100 disabled:text-slate-400 disabled:border-slate-200'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+
+              {effectiveMode === 'Advance' && (
+                <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                  <span className="text-[11px] font-bold text-indigo-950 mr-1">Advance Years:</span>
+                  {[1, 2, 3].map((yrs) => (
+                    <button
+                      key={yrs}
+                      type="button"
+                      onClick={() => onAdvanceYearsChange?.(yrs)}
+                      className={`min-h-[32px] px-2.5 py-1 rounded text-[11px] font-bold border ${
+                        activeComputation.advanceYearsCount === yrs
+                          ? 'bg-indigo-900 text-white border-indigo-900'
+                          : 'bg-indigo-50 text-indigo-950 border-indigo-300 hover:bg-indigo-100'
+                      }`}
+                    >
+                      +{yrs} {yrs === 1 ? 'Yr' : 'Yrs'}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="p-3 bg-slate-50 border border-slate-300 rounded-lg text-xs space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-slate-800">
+                  {activeComputation.yearRangeLabel} ({displayRow.tdNo})
+                </span>
+                <span className="font-mono font-bold text-slate-900 text-sm">
+                  ₱{effectiveNetDue.toLocaleString('en-PH', { minimumFractionDigits: 2 })}
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-[11px] text-slate-600 font-mono">
+                <span>
+                  Gross ₱{activeComputation.grossTotal.toLocaleString('en-PH', { minimumFractionDigits: 2 })}
+                </span>
+                <span>
+                  Adj:{' '}
+                  {activeComputation.totalAdjustment < 0
+                    ? '-'
+                    : activeComputation.totalAdjustment > 0
+                    ? '+'
+                    : ''}
+                  ₱{Math.abs(activeComputation.totalAdjustment).toLocaleString('en-PH', { minimumFractionDigits: 2 })}
+                </span>
+              </div>
             </div>
           </div>
 
@@ -300,7 +579,7 @@ export const Screen3TreasuryCashier: React.FC<CashierProps> = ({
           <button
             type="button"
             disabled={!canConfirmStep1}
-            onClick={() => setShowConfirmModal(true)}
+            onClick={handleOpenStep2Review}
             className="w-full min-h-[48px] bg-emerald-800 hover:bg-emerald-900 disabled:bg-slate-300 disabled:text-slate-600 text-white text-sm font-bold rounded-lg px-5 py-3 flex items-center justify-center gap-2 shadow-sm"
           >
             <Receipt className="w-4 h-4" aria-hidden="true" />
@@ -334,6 +613,11 @@ export const Screen3TreasuryCashier: React.FC<CashierProps> = ({
               <div className="text-slate-700 font-semibold">
                 ACCOUNTABLE FORM NO. 56 (DRAFT PREVIEW)
               </div>
+              {activeComputation.isAdvancePayment && (
+                <span className="inline-block mt-1 px-2 py-0.5 rounded bg-indigo-100 border border-indigo-400 text-indigo-950 text-[10px] font-bold">
+                  ADVANCE PAYMENT (SEC. 251)
+                </span>
+              )}
             </div>
 
             <div className="space-y-1.5 relative z-10 text-slate-900">
@@ -341,6 +625,8 @@ export const Screen3TreasuryCashier: React.FC<CashierProps> = ({
               <div>Date: March 18, 2026</div>
               <div>Payor: <strong className="font-sans">{payorName || 'Pending Entry'}</strong></div>
               <div>TD No.: <strong>{displayRow.tdNo}</strong> (PIN {displayRow.pin})</div>
+              <div>Covered Years: <strong>{activeComputation.yearRangeLabel}</strong></div>
+              <div>Mode: <span className="font-sans font-semibold">{formatBillingModeLabel(activeComputation.mode)}</span></div>
               <div>
                 Net Amount: <strong>₱{effectiveNetDue.toLocaleString('en-PH', { minimumFractionDigits: 2 })}</strong>
               </div>
@@ -373,7 +659,7 @@ export const Screen3TreasuryCashier: React.FC<CashierProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => setShowConfirmModal(false)}
+                onClick={handleCancelStep2}
                 aria-label="Cancel confirmation"
                 className="p-1 rounded hover:bg-slate-100 text-slate-600"
               >
@@ -382,7 +668,7 @@ export const Screen3TreasuryCashier: React.FC<CashierProps> = ({
             </div>
 
             <p className="text-xs text-slate-700 leading-relaxed">
-              This action permanently records payment in the Municipal Treasury Ledger, issues{' '}
+              This action permanently records payment in the Municipal Treasury Ledger and Payment Process Logs, issues{' '}
               <strong className="font-mono">{candidateOrNo}</strong>, and generates Tax Clearance{' '}
               <strong className="font-mono">{candidateClearance}</strong>.
             </p>
@@ -391,6 +677,18 @@ export const Screen3TreasuryCashier: React.FC<CashierProps> = ({
               <div className="flex justify-between">
                 <span className="text-slate-600">Payor:</span>
                 <strong className="text-slate-900">{payorName}</strong>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-600">Covered Tax Year(s):</span>
+                <strong className="font-mono text-slate-900">
+                  {activeComputation.yearRangeLabel}
+                </strong>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-600">Payment Mode:</span>
+                <strong className="text-slate-900">
+                  {formatBillingModeLabel(activeComputation.mode)}
+                </strong>
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-600">Net Tax Settled:</span>
@@ -409,7 +707,7 @@ export const Screen3TreasuryCashier: React.FC<CashierProps> = ({
             <div className="flex items-center justify-end gap-2 pt-2">
               <button
                 type="button"
-                onClick={() => setShowConfirmModal(false)}
+                onClick={handleCancelStep2}
                 className="min-h-[42px] px-4 py-2 border border-slate-400 rounded-lg text-xs font-bold text-slate-800 hover:bg-slate-100"
               >
                 Back to Edit

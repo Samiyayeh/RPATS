@@ -108,6 +108,45 @@ export interface AssessmentDocket {
   deficiencies: DeficiencyNote[];
 }
 
+export type TreasuryBillingMode = 'Q1' | 'Regular' | 'Delinquent' | 'Advance';
+
+export type TreasuryPaymentMethod = 'Cash' | 'LandBank' | 'Check';
+
+export type TreasuryPaymentLogStage =
+  | 'BILL_COMPUTED'
+  | 'CASHIER_REVIEWED'
+  | 'PAYMENT_CANCELLED'
+  | 'PAYMENT_SETTLED'
+  | 'ADVANCE_PAYMENT_SETTLED'
+  | 'CLEARANCE_EMAILED'
+  | 'CLEARANCE_PRINTED';
+
+export interface TreasuryPaymentLogEntry {
+  id: string;
+  timestamp: string;
+  stage: TreasuryPaymentLogStage;
+  stageLabel: string;
+  tdNo: string;
+  pin: string;
+  ownerName: string;
+  payorName: string;
+  barangay: string;
+  paymentMode: TreasuryBillingMode;
+  coveredYears: number[];
+  isAdvancePayment: boolean;
+  paymentMethod?: TreasuryPaymentMethod;
+  grossAmount?: number;
+  adjustmentAmount?: number;
+  netAmount: number;
+  tenderedAmount?: number;
+  changeAmount?: number;
+  orNo?: string;
+  clearanceNo?: string;
+  processedBy: string;
+  processedByRole: string;
+  notes: string;
+}
+
 export interface AssessmentRollRow {
   tdNo: string;
   pin: string;
@@ -127,6 +166,11 @@ export interface AssessmentRollRow {
   orNo: string;
   source: 'Capitol CIS Approved' | 'Assessor Roll';
   syncTime: string;
+  paidThroughYear?: number;
+  advanceYearsPaid?: number[];
+  advanceAmountPaid?: number;
+  lastPaymentAmount?: number;
+  lastPaymentMode?: TreasuryBillingMode;
 }
 
 export interface SyncToast {

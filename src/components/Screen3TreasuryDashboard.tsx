@@ -50,7 +50,8 @@ export const Screen3TreasuryDashboard: React.FC<TreasuryDashboardProps> = ({ onS
 
   const totalCollected = assessmentRoll
     .filter((r) => r.paymentStatus === 'Paid')
-    .reduce((sum, r) => sum + r.totalTaxDue, 0);
+    .reduce((sum, r) => sum + r.totalTaxDue + (r.advanceAmountPaid || 0), 0);
+  const advanceCount = assessmentRoll.filter((r) => (r.paidThroughYear ?? 2026) > 2026).length;
   const unpaidCount = assessmentRoll.filter((r) => r.paymentStatus !== 'Paid').length;
   const paidCount = assessmentRoll.filter((r) => r.paymentStatus === 'Paid').length;
   const collectionPct = Math.round((paidCount / Math.max(1, assessmentRoll.length)) * 100);
@@ -81,7 +82,10 @@ export const Screen3TreasuryDashboard: React.FC<TreasuryDashboardProps> = ({ onS
           <div className="text-2xl font-extrabold text-slate-900 font-mono mt-1">
             ₱{totalCollected.toLocaleString('en-PH', { minimumFractionDigits: 2 })}
           </div>
-          <p className="text-xs text-slate-600 mt-1">{paidCount} of {assessmentRoll.length} parcels settled</p>
+          <p className="text-xs text-slate-600 mt-1">
+            {paidCount} of {assessmentRoll.length} parcels settled
+            {advanceCount > 0 ? ` • ${advanceCount} advance paid` : ''}
+          </p>
         </div>
 
         <div className="bg-white p-4 rounded-xl border border-slate-300 shadow-2xs">
@@ -188,15 +192,26 @@ export const Screen3TreasuryDashboard: React.FC<TreasuryDashboardProps> = ({ onS
                   </span>
                 </td>
                 <td className="py-3 px-3 text-center whitespace-nowrap">
-                  <StatusChip status={row.paymentStatus} />
+                  <div className="inline-flex flex-col items-center gap-1">
+                    <StatusChip status={row.paymentStatus} />
+                    {row.paidThroughYear && row.paidThroughYear > 2026 && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-50 border border-indigo-400 text-indigo-900">
+                        Advance thru CY {row.paidThroughYear}
+                      </span>
+                    )}
+                  </div>
                 </td>
                 <td className="py-3 px-3 text-right whitespace-nowrap">
                   <button
                     type="button"
                     onClick={() => onSelectRow && onSelectRow(row.tdNo)}
-                    className="min-h-[36px] px-3 py-1.5 bg-emerald-800 hover:bg-emerald-900 text-white rounded-lg font-bold text-xs"
+                    className={`min-h-[36px] px-3 py-1.5 text-white rounded-lg font-bold text-xs ${
+                      row.paymentStatus === 'Paid'
+                        ? 'bg-indigo-800 hover:bg-indigo-900'
+                        : 'bg-emerald-800 hover:bg-emerald-900'
+                    }`}
                   >
-                    {row.paymentStatus === 'Paid' ? 'View Bill' : 'Bill & Collect'}
+                    {row.paymentStatus === 'Paid' ? 'Advance Pay' : 'Bill & Collect'}
                   </button>
                 </td>
               </tr>

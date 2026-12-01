@@ -15,6 +15,9 @@ import {
   SmvNoticeRevision,
   SmvRateEntry,
   SyncToast,
+  TreasuryBillingMode,
+  TreasuryPaymentLogEntry,
+  TreasuryPaymentMethod,
   UserPersona
 } from '../types/rpatis';
 import {
@@ -48,8 +51,22 @@ interface RpatisContextType {
     payorName: string,
     amountPaid: number,
     orNo: string,
-    clearanceNo: string
+    clearanceNo: string,
+    options?: {
+      paymentMode?: TreasuryBillingMode;
+      coveredYears?: number[];
+      isAdvancePayment?: boolean;
+      paymentMethod?: TreasuryPaymentMethod;
+      grossAmount?: number;
+      adjustmentAmount?: number;
+      tenderedAmount?: number;
+      changeAmount?: number;
+    }
   ) => void;
+  treasuryPaymentLogs: TreasuryPaymentLogEntry[];
+  logTreasuryPaymentEvent: (
+    entry: Omit<TreasuryPaymentLogEntry, 'id' | 'timestamp' | 'processedBy' | 'processedByRole'>
+  ) => TreasuryPaymentLogEntry;
 
   // Frontline Assessor Services State (Services 1–5 & 11)
   certifications: CertificationRequest[];
@@ -274,6 +291,153 @@ export const RpatisProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   ]);
   const [customParcelGeometries, setCustomParcelGeometries] = useState<MappedParcelGeometry[]>([]);
+  const [treasuryPaymentLogs, setTreasuryPaymentLogs] = useState<TreasuryPaymentLogEntry[]>([
+    {
+      id: 'TPL-2026-0006',
+      timestamp: 'March 18, 2026 • 10:08 AM',
+      stage: 'CLEARANCE_PRINTED',
+      stageLabel: 'Clearance Released (Printed)',
+      tdNo: 'TD-26-0008',
+      pin: '041-08-019',
+      ownerName: 'Elena V. Ramos',
+      payorName: 'Elena V. Ramos',
+      barangay: 'Itulan',
+      paymentMode: 'Q1',
+      coveredYears: [2026],
+      isAdvancePayment: false,
+      paymentMethod: 'Cash',
+      netAmount: 9180,
+      orNo: '7712305',
+      clearanceNo: 'TC-PAS-2026-0008',
+      processedBy: 'Elena V. Reyes',
+      processedByRole: 'Revenue Collection Clerk / Cashier',
+      notes: 'Electronic Tax Clearance TC-PAS-2026-0008 printed and released with QR verification.'
+    },
+    {
+      id: 'TPL-2026-0005',
+      timestamp: 'March 18, 2026 • 10:05 AM',
+      stage: 'PAYMENT_SETTLED',
+      stageLabel: 'Payment Settled',
+      tdNo: 'TD-26-0008',
+      pin: '041-08-019',
+      ownerName: 'Elena V. Ramos',
+      payorName: 'Elena V. Ramos',
+      barangay: 'Itulan',
+      paymentMode: 'Q1',
+      coveredYears: [2026],
+      isAdvancePayment: false,
+      paymentMethod: 'Cash',
+      grossAmount: 10200,
+      adjustmentAmount: -1020,
+      netAmount: 9180,
+      tenderedAmount: 9500,
+      changeAmount: 320,
+      orNo: '7712305',
+      clearanceNo: 'TC-PAS-2026-0008',
+      processedBy: 'Elena V. Reyes',
+      processedByRole: 'Revenue Collection Clerk / Cashier',
+      notes: 'Full CY 2026 RPT + SEF settled with 10% Q1 prompt payment discount.'
+    },
+    {
+      id: 'TPL-2026-0004',
+      timestamp: 'March 18, 2026 • 09:30 AM',
+      stage: 'PAYMENT_SETTLED',
+      stageLabel: 'Payment Settled',
+      tdNo: 'TD-26-0006',
+      pin: '041-06-011',
+      ownerName: 'Carlos A. Mendoza',
+      payorName: 'Carlos A. Mendoza',
+      barangay: 'Macad',
+      paymentMode: 'Q1',
+      coveredYears: [2026],
+      isAdvancePayment: false,
+      paymentMethod: 'Cash',
+      grossAmount: 1280,
+      adjustmentAmount: -128,
+      netAmount: 1152,
+      tenderedAmount: 1200,
+      changeAmount: 48,
+      orNo: '7712304',
+      clearanceNo: 'TC-PAS-2026-0006',
+      processedBy: 'Elena V. Reyes',
+      processedByRole: 'Revenue Collection Clerk / Cashier',
+      notes: 'Full CY 2026 RPT + SEF settled via Cashier Window #3.'
+    },
+    {
+      id: 'TPL-2026-0003',
+      timestamp: 'March 18, 2026 • 09:00 AM',
+      stage: 'PAYMENT_SETTLED',
+      stageLabel: 'Payment Settled (Partial)',
+      tdNo: 'TD-26-0004',
+      pin: '041-04-022',
+      ownerName: 'Roberto D. Bautista',
+      payorName: 'Roberto D. Bautista',
+      barangay: 'Odicon',
+      paymentMode: 'Regular',
+      coveredYears: [2026],
+      isAdvancePayment: false,
+      paymentMethod: 'Cash',
+      grossAmount: 864,
+      adjustmentAmount: 0,
+      netAmount: 432,
+      tenderedAmount: 500,
+      changeAmount: 68,
+      orNo: '7712303',
+      processedBy: 'Elena V. Reyes',
+      processedByRole: 'Revenue Collection Clerk / Cashier',
+      notes: 'Partial installment (Q1-Q2 Basic/SEF) posted under OR 7712303; remaining balance open.'
+    },
+    {
+      id: 'TPL-2026-0002',
+      timestamp: 'March 18, 2026 • 08:45 AM',
+      stage: 'PAYMENT_SETTLED',
+      stageLabel: 'Payment Settled',
+      tdNo: 'TD-26-0003',
+      pin: '041-03-007',
+      ownerName: 'Arturo C. Reyes',
+      payorName: 'Arturo C. Reyes',
+      barangay: 'Dalupaon',
+      paymentMode: 'Q1',
+      coveredYears: [2026],
+      isAdvancePayment: false,
+      paymentMethod: 'LandBank',
+      grossAmount: 10000,
+      adjustmentAmount: -1000,
+      netAmount: 9000,
+      tenderedAmount: 9000,
+      changeAmount: 0,
+      orNo: '7712302',
+      clearanceNo: 'TC-PAS-2026-0003',
+      processedBy: 'Elena V. Reyes',
+      processedByRole: 'Revenue Collection Clerk / Cashier',
+      notes: 'Commercial parcel settled via LandBank Link.Biz with Q1 10% prompt discount.'
+    },
+    {
+      id: 'TPL-2026-0001',
+      timestamp: 'March 18, 2026 • 08:15 AM',
+      stage: 'PAYMENT_SETTLED',
+      stageLabel: 'Payment Settled',
+      tdNo: 'TD-26-0001',
+      pin: '041-01-001',
+      ownerName: 'Juan M. Dela Cruz',
+      payorName: 'Juan M. Dela Cruz',
+      barangay: 'Balogo',
+      paymentMode: 'Q1',
+      coveredYears: [2026],
+      isAdvancePayment: false,
+      paymentMethod: 'Cash',
+      grossAmount: 1200,
+      adjustmentAmount: -120,
+      netAmount: 1080,
+      tenderedAmount: 1100,
+      changeAmount: 20,
+      orNo: '7712301',
+      clearanceNo: 'TC-PAS-2026-0001',
+      processedBy: 'Elena V. Reyes',
+      processedByRole: 'Revenue Collection Clerk / Cashier',
+      notes: 'Opening collection receipt issued for CY 2026 Residential parcel.'
+    }
+  ]);
 
   const pushToast = (
     title: string,
@@ -476,21 +640,81 @@ export const RpatisProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     );
   };
 
+  const logTreasuryPaymentEvent = (
+    entry: Omit<TreasuryPaymentLogEntry, 'id' | 'timestamp' | 'processedBy' | 'processedByRole'>
+  ): TreasuryPaymentLogEntry => {
+    const timeStr = new Date().toLocaleTimeString('en-PH', {
+      hour: '2-digit',
+      minute: '2-digit'
+    });
+    const created: TreasuryPaymentLogEntry = {
+      ...entry,
+      id: `TPL-2026-${String(Date.now()).slice(-4)}-${Math.random().toString(36).slice(2, 4).toUpperCase()}`,
+      timestamp: `March 18, 2026 • ${timeStr}`,
+      processedBy: currentUser?.name || 'Elena V. Reyes',
+      processedByRole: currentUser?.title || 'Revenue Collection Clerk / Cashier'
+    };
+    setTreasuryPaymentLogs((prev) => {
+      const seqId = `TPL-2026-${String(prev.length + 1).padStart(4, '0')}`;
+      return [{ ...created, id: seqId }, ...prev];
+    });
+    return created;
+  };
+
   const recordTreasuryPayment = (
     tdNo: string,
     payorName: string,
     amountPaid: number,
     orNo: string,
-    clearanceNo: string
+    clearanceNo: string,
+    options?: {
+      paymentMode?: TreasuryBillingMode;
+      coveredYears?: number[];
+      isAdvancePayment?: boolean;
+      paymentMethod?: TreasuryPaymentMethod;
+      grossAmount?: number;
+      adjustmentAmount?: number;
+      tenderedAmount?: number;
+      changeAmount?: number;
+    }
   ) => {
     const nowStr = 'March 18, 2026 • Just now';
+    const targetRow = assessmentRoll.find((r) => r.tdNo === tdNo);
+    const paymentMode: TreasuryBillingMode = options?.paymentMode || 'Q1';
+    const coveredYears =
+      options?.coveredYears && options.coveredYears.length > 0 ? options.coveredYears : [2026];
+    const isAdvance = Boolean(options?.isAdvancePayment || paymentMode === 'Advance');
+    const maxYear = Math.max(...coveredYears);
+    const futureYears = coveredYears.filter((y) => y > 2026);
+
+    const alreadyPaid2026 = targetRow?.paymentStatus === 'Paid';
+    const currentYearQ1 = targetRow ? Math.round(targetRow.totalTaxDue * 0.9) : 0;
+    const advanceDelta = isAdvance
+      ? alreadyPaid2026
+        ? amountPaid
+        : Math.max(0, amountPaid - currentYearQ1)
+      : 0;
+
     setAssessmentRoll((prev) =>
-      prev.map((r) =>
-        r.tdNo === tdNo
-          ? { ...r, paymentStatus: 'Paid', orNo, syncTime: 'Settled just now' }
-          : r
-      )
+      prev.map((r) => {
+        if (r.tdNo !== tdNo) return r;
+        const mergedAdvanceYears = Array.from(
+          new Set([...(r.advanceYearsPaid || []), ...futureYears])
+        ).sort((a, b) => a - b);
+        return {
+          ...r,
+          paymentStatus: 'Paid',
+          orNo,
+          syncTime: isAdvance ? `Advance settled thru CY ${maxYear}` : 'Settled just now',
+          paidThroughYear: Math.max(r.paidThroughYear ?? 2026, maxYear),
+          advanceYearsPaid: mergedAdvanceYears,
+          advanceAmountPaid: (r.advanceAmountPaid || 0) + advanceDelta,
+          lastPaymentAmount: amountPaid,
+          lastPaymentMode: paymentMode
+        };
+      })
     );
+
     setDockets((prev) =>
       prev.map((d) =>
         d.tdNo === tdNo
@@ -505,9 +729,43 @@ export const RpatisProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           : d
       )
     );
+
+    const yearsText =
+      coveredYears.length === 1
+        ? `CY ${coveredYears[0]}`
+        : `CY ${Math.min(...coveredYears)}–${Math.max(...coveredYears)}`;
+
+    logTreasuryPaymentEvent({
+      stage: isAdvance ? 'ADVANCE_PAYMENT_SETTLED' : 'PAYMENT_SETTLED',
+      stageLabel: isAdvance ? 'Advance Payment Settled' : 'Payment Settled',
+      tdNo,
+      pin: targetRow?.pin || '—',
+      ownerName: targetRow?.ownerFull || payorName,
+      payorName,
+      barangay: targetRow?.barangay || 'Pasacao',
+      paymentMode,
+      coveredYears,
+      isAdvancePayment: isAdvance,
+      paymentMethod: options?.paymentMethod || 'Cash',
+      grossAmount: options?.grossAmount,
+      adjustmentAmount: options?.adjustmentAmount,
+      netAmount: amountPaid,
+      tenderedAmount: options?.tenderedAmount,
+      changeAmount: options?.changeAmount,
+      orNo,
+      clearanceNo,
+      notes: isAdvance
+        ? `Advance RPT settlement (${yearsText}) posted with 20% Sec. 251 discount under ${orNo}.`
+        : `Form 56 settlement (${yearsText}) posted under ${orNo} and Tax Clearance ${clearanceNo}.`
+    });
+
     pushToast(
-      'Official Receipt & Tax Clearance Issued',
-      `Settled PHP ${amountPaid.toLocaleString('en-PH', { minimumFractionDigits: 2 })} for ${payorName} (${orNo}).`,
+      isAdvance
+        ? 'Advance Payment & Tax Clearance Issued'
+        : 'Official Receipt & Tax Clearance Issued',
+      isAdvance
+        ? `Settled advance RPT (${yearsText}) of PHP ${amountPaid.toLocaleString('en-PH', { minimumFractionDigits: 2 })} for ${payorName} (${orNo}).`
+        : `Settled PHP ${amountPaid.toLocaleString('en-PH', { minimumFractionDigits: 2 })} for ${payorName} (${orNo}).`,
       'success'
     );
   };
@@ -829,6 +1087,8 @@ export const RpatisProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         flagDocketDeficiency,
         approveAndIssueCis,
         recordTreasuryPayment,
+        treasuryPaymentLogs,
+        logTreasuryPaymentEvent,
         certifications,
         lienAnnotations,
         ocularRequests,

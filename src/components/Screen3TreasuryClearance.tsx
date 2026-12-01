@@ -3,6 +3,7 @@ import { Printer, Mail, ArrowLeft, CheckCircle2 } from 'lucide-react';
 import { AssessmentRollRow } from '../types/rpatis';
 import { useRpatis } from '../context/RpatisContext';
 import { AuthenticQrCode } from './common/AuthenticQrCode';
+import { CURRENT_TAX_YEAR, formatCoveredYearsLabel } from '../utils/treasuryBilling';
 
 interface ClearanceProps {
   row: AssessmentRollRow;
@@ -19,7 +20,7 @@ export const Screen3TreasuryClearance: React.FC<ClearanceProps> = ({
   amountPaid,
   onReturnToDashboard
 }) => {
-  const { assessmentRoll, pushToast } = useRpatis();
+  const { assessmentRoll, pushToast, logTreasuryPaymentEvent } = useRpatis();
 
   const eligiblePaidRows = assessmentRoll.filter((item) => item.paymentStatus === 'Paid');
   const defaultSelectedTd =
@@ -56,14 +57,62 @@ export const Screen3TreasuryClearance: React.FC<ClearanceProps> = ({
       : `TC-PAS-2026-${tdDigits}`
     : '';
   const displayAmountPaid = activeRow
-    ? isPassedRow
-      ? amountPaid
-      : Math.round(activeRow.totalTaxDue * 0.9)
+    ? activeRow.lastPaymentAmount ??
+      (isPassedRow ? amountPaid : Math.round(activeRow.totalTaxDue * 0.9))
     : 0;
+  const paidThroughYear = activeRow?.paidThroughYear ?? CURRENT_TAX_YEAR;
+  const advanceYears = activeRow?.advanceYearsPaid || [];
+  const hasAdvanceCoverage = advanceYears.length > 0;
 
   const qrPayload = activeRow
-    ? `RPAT-IOSS|TC:${displayClearanceNo}|OR:${displayOrNo}|TD:${activeRow.tdNo}|PIN:${activeRow.pin}|PAID:${displayAmountPaid}`
+    ? `RPAT-IOSS|TC:${displayClearanceNo}|OR:${displayOrNo}|TD:${activeRow.tdNo}|PIN:${activeRow.pin}|PAID:${displayAmountPaid}|THRU:${paidThroughYear}`
     : '';
+
+  const handleEmailTaxpayer = () => {
+    if (!activeRow) return;
+    logTreasuryPaymentEvent({
+      stage: 'CLEARANCE_EMAILED',
+      stageLabel: 'Clearance Emailed',
+      tdNo: activeRow.tdNo,
+      pin: activeRow.pin,
+      ownerName: activeRow.ownerFull,
+      payorName: activeRow.ownerFull,
+      barangay: activeRow.barangay,
+      paymentMode: activeRow.lastPaymentMode || (hasAdvanceCoverage ? 'Advance' : 'Q1'),
+      coveredYears: hasAdvanceCoverage ? [CURRENT_TAX_YEAR, ...advanceYears] : [CURRENT_TAX_YEAR],
+      isAdvancePayment: hasAdvanceCoverage,
+      netAmount: displayAmountPaid,
+      orNo: displayOrNo,
+      clearanceNo: displayClearanceNo,
+      notes: `Emailed PDF copy of Tax Clearance ${displayClearanceNo} (${displayOrNo}) to ${activeRow.ownerFull}.`
+    });
+    pushToast(
+      'Clearance Emailed',
+      `Sent PDF copy of ${displayClearanceNo} (${activeRow.ownerFull}) to taxpayer email.`,
+      'info'
+    );
+  };
+
+  const handlePrintClearance = () => {
+    if (!activeRow) return;
+    logTreasuryPaymentEvent({
+      stage: 'CLEARANCE_PRINTED',
+      stageLabel: 'Clearance Released (Printed)',
+      tdNo: activeRow.tdNo,
+      pin: activeRow.pin,
+      ownerName: activeRow.ownerFull,
+      payorName: activeRow.ownerFull,
+      barangay: activeRow.barangay,
+      paymentMode: activeRow.lastPaymentMode || (hasAdvanceCoverage ? 'Advance' : 'Q1'),
+      coveredYears: hasAdvanceCoverage ? [CURRENT_TAX_YEAR, ...advanceYears] : [CURRENT_TAX_YEAR],
+      isAdvancePayment: hasAdvanceCoverage,
+      netAmount: displayAmountPaid,
+      orNo: displayOrNo,
+      clearanceNo: displayClearanceNo,
+      notes: `Printed & released Tax Clearance ${displayClearanceNo} (${displayOrNo}) valid thru Dec 31, ${paidThroughYear}.`
+    });
+    window.print();
+  };
 
   return (
     <div className="p-5 sm:p-6 flex flex-col items-center space-y-5">
@@ -82,14 +131,7 @@ export const Screen3TreasuryClearance: React.FC<ClearanceProps> = ({
           <button
             type="button"
             disabled={!activeRow}
-            onClick={() =>
-              activeRow &&
-              pushToast(
-                'Clearance Emailed',
-                `Sent PDF copy of ${displayClearanceNo} (${activeRow.ownerFull}) to taxpayer email.`,
-                'info'
-              )
-            }
+            onClick={handleEmailTaxpayer}
             className="min-h-[40px] px-3.5 py-2 border border-slate-400 text-xs font-bold text-slate-800 rounded-lg hover:bg-slate-100 disabled:opacity-50 flex items-center gap-1.5"
           >
             <Mail className="w-4 h-4" aria-hidden="true" />
@@ -99,7 +141,7 @@ export const Screen3TreasuryClearance: React.FC<ClearanceProps> = ({
           <button
             type="button"
             disabled={!activeRow}
-            onClick={() => window.print()}
+            onClick={handlePrintClearance}
             className="min-h-[40px] px-4 py-2 bg-slate-900 hover:bg-black disabled:bg-slate-300 disabled:text-slate-600 text-white text-xs font-bold rounded-lg flex items-center gap-1.5"
           >
             <Printer className="w-4 h-4" aria-hidden="true" />
@@ -139,6 +181,9 @@ export const Screen3TreasuryClearance: React.FC<ClearanceProps> = ({
               eligiblePaidRows.map((item) => (
                 <option key={item.tdNo} value={item.tdNo}>
                   {item.ownerFull} — {item.tdNo} (Brgy. {item.barangay}
+                  {item.paidThroughYear && item.paidThroughYear > CURRENT_TAX_YEAR
+                    ? ` • Advance thru CY ${item.paidThroughYear}`
+                    : ''}
                   {item.orNo && item.orNo !== '—' ? ` • ${item.orNo}` : ''})
                 </option>
               ))
@@ -148,7 +193,7 @@ export const Screen3TreasuryClearance: React.FC<ClearanceProps> = ({
 
         <div className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs font-bold">
           <CheckCircle2 className="w-4 h-4 text-emerald-700" aria-hidden="true" />
-          <span>Paid Status Verified</span>
+          <span>Paid Thru CY {paidThroughYear}</span>
         </div>
       </div>
 
@@ -179,7 +224,7 @@ export const Screen3TreasuryClearance: React.FC<ClearanceProps> = ({
             <div>
               <span className="text-slate-600">Issued:</span>{' '}
               <strong className="text-slate-900">March 18, 2026</strong> •{' '}
-              <span className="text-emerald-800 font-bold">Valid thru Dec 31, 2026</span>
+              <span className="text-emerald-800 font-bold">Valid thru Dec 31, {paidThroughYear}</span>
             </div>
           </div>
 
@@ -195,7 +240,7 @@ export const Screen3TreasuryClearance: React.FC<ClearanceProps> = ({
                 ₱{activeRow.assessedValue.toLocaleString('en-PH', { minimumFractionDigits: 2 })}
               </strong>
               , has been <strong>FULLY PAID</strong> of all Real Property Taxes and Special Education Funds
-              up to and including Tax Year 2026.
+              up to and including Tax Year {paidThroughYear}.
             </p>
           </div>
 
@@ -205,11 +250,25 @@ export const Screen3TreasuryClearance: React.FC<ClearanceProps> = ({
               <strong className="text-slate-900 font-mono text-sm">{displayOrNo}</strong>
             </div>
             <div>
-              <span className="text-slate-600 block font-bold uppercase">Total Amount Settled</span>
+              <span className="text-slate-600 block font-bold uppercase">Latest Amount Settled</span>
               <strong className="text-slate-900 font-mono text-sm">
                 ₱{displayAmountPaid.toLocaleString('en-PH', { minimumFractionDigits: 2 })}
               </strong>
             </div>
+
+            {hasAdvanceCoverage && (
+              <div className="sm:col-span-2 pt-2 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-indigo-950">
+                <span>
+                  <strong>Advance Payment Coverage (RA 7160, Sec. 251):</strong>{' '}
+                  {formatCoveredYearsLabel(advanceYears)}
+                </span>
+                {typeof activeRow.advanceAmountPaid === 'number' && activeRow.advanceAmountPaid > 0 && (
+                  <strong className="font-mono">
+                    Advance Settled: ₱{activeRow.advanceAmountPaid.toLocaleString('en-PH', { minimumFractionDigits: 2 })}
+                  </strong>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Authentic QR Code Verification Seal */}
