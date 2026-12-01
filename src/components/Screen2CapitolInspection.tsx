@@ -4,6 +4,7 @@ import { useRpatis } from '../context/RpatisContext';
 import { DocketStatus } from '../types/rpatis';
 import { StatusChip } from './common/StatusChip';
 import { useConfirmDialog } from './common/ConfirmActionModal';
+import { CapitolSurveyMapView } from './common/CapitolSurveyMapView';
 
 const CAPITOL_INSPECTION_ORDER: Record<DocketStatus, number> = {
   'Under Technical Review': 1,
@@ -226,37 +227,14 @@ export const Screen2CapitolInspection: React.FC<Screen2InspectionProps> = ({
             </div>
           </div>
 
-          <div className="bg-slate-900 p-6 min-h-[420px] flex items-center justify-center overflow-auto">
-            <div
-              style={{ transform: `scale(${zoomPercent / 100})`, transformOrigin: 'center' }}
-              className="w-full max-w-lg transition-transform"
-            >
-              {activeDocTab === 'survey' ? (
-                <div className="border-2 border-emerald-400 bg-slate-950 rounded-xl p-5 font-mono text-xs text-slate-200 space-y-4">
-                  <div className="flex justify-between">
-                    <div>
-                      <div className="font-bold text-emerald-300">{activeDocket.lotNo}</div>
-                      <div>{activeDocket.barangay}</div>
-                    </div>
-                    <div className="text-right">
-                      <div>Scale: 1:500m</div>
-                      <div>Tie Line: BLLM No. 1</div>
-                    </div>
-                  </div>
-                  <div className="border-2 border-emerald-400 bg-emerald-950/40 rounded-lg p-6 text-center space-y-1">
-                    <div className="text-emerald-200 font-bold text-sm">
-                      AREA: {activeDocket.areaSqm.toLocaleString()} SQ.M
-                    </div>
-                    <div className="text-slate-300">
-                      Classification: {activeDocket.classification} ({activeDocket.assessmentLevel}%)
-                    </div>
-                  </div>
-                  <div className="flex justify-between pt-2 border-t border-slate-800 text-slate-300">
-                    <span>Geodetic Engr: M. R. Salcedo</span>
-                    <span>DENR Region V LMS</span>
-                  </div>
-                </div>
-              ) : (
+          {activeDocTab === 'survey' ? (
+            <CapitolSurveyMapView docket={activeDocket} zoomPercent={zoomPercent} />
+          ) : (
+            <div className="bg-slate-900 p-6 min-h-[420px] flex items-center justify-center overflow-auto">
+              <div
+                style={{ transform: `scale(${zoomPercent / 100})`, transformOrigin: 'center' }}
+                className="w-full max-w-lg transition-transform"
+              >
                 <div className="bg-white text-slate-900 p-6 rounded-xl shadow-md space-y-3 text-xs">
                   <div className="font-bold text-sm border-b border-slate-200 pb-2">
                     ATTACHED EVIDENCE: {activeDocTab.toUpperCase()} — {activeDocket.id}
@@ -296,9 +274,9 @@ export const Screen2CapitolInspection: React.FC<Screen2InspectionProps> = ({
                     </div>
                   )}
                 </div>
-              )}
+              </div>
             </div>
-          </div>
+          )}
         </div>
 
         {/* Right: Statutory Compliance Checklist */}

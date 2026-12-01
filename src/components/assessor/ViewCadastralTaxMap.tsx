@@ -35,6 +35,12 @@ import { StatusChip } from '../common/StatusChip';
 import { useConfirmDialog } from '../common/ConfirmActionModal';
 import { sanitizeDigitsOnly, sanitizePositiveNumber } from '../../utils/inputSanitizers';
 
+const MAX_ASSESSMENT_YEAR = Math.max(2026, new Date().getFullYear());
+const ASSESSMENT_YEAR_OPTIONS: string[] = Array.from(
+  { length: MAX_ASSESSMENT_YEAR - 1949 + 1 },
+  (_, idx) => String(MAX_ASSESSMENT_YEAR - idx)
+);
+
 interface ViewCadastralTaxMapProps {
   onOpenPropertyInFaas?: (row: AssessmentRollRow) => void;
   onOpenDocketInFaas?: (docket: AssessmentDocket) => void;
@@ -2236,17 +2242,23 @@ export const ViewCadastralTaxMap: React.FC<ViewCadastralTaxMapProps> = ({
                         <label htmlFor="imp-year" className="block font-bold text-slate-800 mb-1">
                           Year Constructed
                         </label>
-                        <input
+                        <select
                           id="imp-year"
-                          type="text"
-                          inputMode="numeric"
-                          maxLength={4}
                           required
                           value={impYearBuilt}
-                          onChange={(e) => setImpYearBuilt(sanitizeDigitsOnly(e.target.value, 4))}
-                          placeholder="e.g. 2024"
+                          onChange={(e) => setImpYearBuilt(e.target.value)}
                           className="w-full min-h-[40px] bg-white border border-slate-400 rounded-lg px-2.5 py-1.5 font-mono font-bold text-slate-900"
-                        />
+                        >
+                          <option value="">-- Select Year --</option>
+                          {impYearBuilt && !ASSESSMENT_YEAR_OPTIONS.includes(impYearBuilt) && (
+                            <option value={impYearBuilt}>{impYearBuilt}</option>
+                          )}
+                          {ASSESSMENT_YEAR_OPTIONS.map((yr) => (
+                            <option key={yr} value={yr}>
+                              {yr}
+                            </option>
+                          ))}
+                        </select>
                       </div>
                     </div>
 

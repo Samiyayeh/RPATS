@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { Award, Printer, CheckCircle2, Receipt, AlertCircle } from 'lucide-react';
+import { Award, Printer, CheckCircle2, Receipt, AlertCircle, Search } from 'lucide-react';
 import { useRpatis } from '../../context/RpatisContext';
 import { CertificationRequest, CertificationType } from '../../types/rpatis';
 import { AuthenticQrCode } from '../common/AuthenticQrCode';
 import { StatusChip } from '../common/StatusChip';
 import { useConfirmDialog } from '../common/ConfirmActionModal';
+import { TaxpayerLookupMatches } from '../common/TaxpayerLookupMatches';
 import { sanitizePositiveNumber } from '../../utils/inputSanitizers';
 
 const CERT_TYPES: CertificationType[] = [
@@ -22,6 +23,7 @@ export const ViewCertifications: React.FC = () => {
   const [certType, setCertType] = useState<CertificationType>(CERT_TYPES[0]);
   const [selectedTd, setSelectedTd] = useState<string>('');
   const [requestorName, setRequestorName] = useState('');
+  const [requestorLookupDismissed, setRequestorLookupDismissed] = useState(false);
   const [purpose, setPurpose] = useState('');
   const [proofChecked, setProofChecked] = useState(false);
   const [spaChecked, setSpaChecked] = useState(false);
@@ -140,7 +142,15 @@ export const ViewCertifications: React.FC = () => {
               <select
                 id="cert-td"
                 value={selectedTd}
-                onChange={(e) => setSelectedTd(e.target.value)}
+                onChange={(e) => {
+                  const nextTd = e.target.value;
+                  setSelectedTd(nextTd);
+                  const matched = assessmentRoll.find((r) => r.tdNo === nextTd);
+                  if (matched && !requestorName.trim()) {
+                    setRequestorName(matched.ownerFull);
+                    setRequestorLookupDismissed(true);
+                  }
+                }}
                 className="w-full min-h-[42px] bg-white border border-slate-400 rounded-lg px-3 py-2 text-xs font-mono font-semibold text-slate-900"
               >
                 <option value="">-- Select Property Record --</option>
@@ -158,14 +168,23 @@ export const ViewCertifications: React.FC = () => {
               <label htmlFor="cert-requestor" className="block text-xs font-bold text-slate-800 mb-1">
                 Requestor / Property Owner Name
               </label>
-              <input
-                id="cert-requestor"
-                type="text"
-                placeholder="Enter requestor full name..."
-                value={requestorName}
-                onChange={(e) => setRequestorName(e.target.value)}
-                className="w-full min-h-[40px] bg-white border border-slate-400 rounded-lg px-3 py-2 text-xs text-slate-900"
-              />
+              <div className="relative">
+                <Search
+                  className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2"
+                  aria-hidden="true"
+                />
+                <input
+                  id="cert-requestor"
+                  type="text"
+                  placeholder="Search owner name or TD No..."
+                  value={requestorName}
+                  onChange={(e) => {
+                    setRequestorName(e.target.value);
+                    setRequestorLookupDismissed(false);
+                  }}
+                  className="w-full min-h-[40px] bg-white border border-slate-400 rounded-lg pl-9 pr-3 py-2 text-xs text-slate-900"
+                />
+              </div>
             </div>
 
             <div>
@@ -182,6 +201,18 @@ export const ViewCertifications: React.FC = () => {
               />
             </div>
           </div>
+
+          <TaxpayerLookupMatches
+            query={requestorName}
+            dismissed={requestorLookupDismissed}
+            onSelect={(rec) => {
+              setRequestorName(rec.ownerFull);
+              if (!isNoProperty && rec.inRoll) {
+                setSelectedTd(rec.tdNo);
+              }
+              setRequestorLookupDismissed(true);
+            }}
+          />
 
           {/* Mandatory Requirements Checklist */}
           <div className="space-y-2 pt-2 border-t border-slate-200">

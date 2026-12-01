@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Send, Search, CheckCircle2, AlertTriangle, X } from 'lucide-react';
 import { useRpatis } from '../context/RpatisContext';
 import { DocketStatus } from '../types/rpatis';
@@ -51,8 +51,36 @@ export const ViewEndorsementQueue: React.FC = () => {
     return doc && doc.status === 'Needs Signature';
   });
 
+  const visibleEligibleIds = filteredDockets
+    .filter((d) => d.status === 'Needs Signature')
+    .map((d) => d.id);
+
+  const allVisibleEligibleSelected =
+    visibleEligibleIds.length > 0 &&
+    visibleEligibleIds.every((id) => selectedIds.includes(id));
+
+  const someVisibleEligibleSelected =
+    visibleEligibleIds.some((id) => selectedIds.includes(id)) && !allVisibleEligibleSelected;
+
+  const selectAllRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (selectAllRef.current) {
+      selectAllRef.current.indeterminate = someVisibleEligibleSelected;
+    }
+  }, [someVisibleEligibleSelected]);
+
   const toggleSelect = (id: string) => {
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const handleToggleSelectAll = () => {
+    if (visibleEligibleIds.length === 0) return;
+    if (allVisibleEligibleSelected) {
+      setSelectedIds((prev) => prev.filter((id) => !visibleEligibleIds.includes(id)));
+    } else {
+      setSelectedIds((prev) => Array.from(new Set([...prev, ...visibleEligibleIds])));
+    }
   };
 
   const handleBatchTransmit = () => {
@@ -96,6 +124,17 @@ export const ViewEndorsementQueue: React.FC = () => {
             Destination: <strong>Provincial Capitol, Pili</strong> • Selected:{' '}
             <span className="font-mono font-bold text-slate-900">{eligibleSelected.length}</span>
           </div>
+
+          <button
+            type="button"
+            disabled={visibleEligibleIds.length === 0}
+            onClick={handleToggleSelectAll}
+            className="min-h-[44px] bg-white hover:bg-slate-100 disabled:opacity-50 border border-slate-400 text-slate-900 px-3.5 py-2.5 rounded-lg text-xs font-bold transition-colors shadow-2xs"
+          >
+            {allVisibleEligibleSelected
+              ? 'Deselect All'
+              : `Select All Eligible (${visibleEligibleIds.length})`}
+          </button>
 
           <button
             type="button"
@@ -160,7 +199,20 @@ export const ViewEndorsementQueue: React.FC = () => {
         <table className="w-full text-xs text-left">
           <thead>
             <tr className="bg-slate-100 text-slate-800 font-bold border-b border-slate-300 uppercase tracking-wider">
-              <th scope="col" className="py-3 px-4 w-12">Select</th>
+              <th scope="col" className="py-3 px-4 w-16">
+                <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                  <input
+                    ref={selectAllRef}
+                    type="checkbox"
+                    aria-label="Select all eligible dockets in current view"
+                    disabled={visibleEligibleIds.length === 0}
+                    checked={allVisibleEligibleSelected}
+                    onChange={handleToggleSelectAll}
+                    className="w-4 h-4 accent-slate-900 rounded disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                  />
+                  <span>All</span>
+                </label>
+              </th>
               <th scope="col" className="py-3 px-4 whitespace-nowrap">Docket ID</th>
               <th scope="col" className="py-3 px-4 whitespace-nowrap">PIN</th>
               <th scope="col" className="py-3 px-4 whitespace-nowrap">Declarant / Owner</th>

@@ -6,7 +6,12 @@ import { sanitizePositiveNumber } from '../utils/inputSanitizers';
 import { useConfirmDialog } from './common/ConfirmActionModal';
 
 interface ViewSmvMatrixProps {
-  onApplyRate?: (classification: PropertyClassification, unitValue: number, level: number) => void;
+  onApplyRate?: (
+    classification: PropertyClassification,
+    unitValue: number,
+    level: number,
+    targetDocketId?: string
+  ) => void;
 }
 
 const CATEGORY_SORT_ORDER: Record<PropertyClassification, number> = {
@@ -19,7 +24,6 @@ export const ViewSmvMatrix: React.FC<ViewSmvMatrixProps> = ({ onApplyRate }) => 
   const { confirmAction } = useConfirmDialog();
   const {
     dockets,
-    activeDocketId,
     smvRates,
     activeSmvNotice,
     smvRevisions,
@@ -28,6 +32,7 @@ export const ViewSmvMatrix: React.FC<ViewSmvMatrixProps> = ({ onApplyRate }) => 
   } = useRpatis();
 
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const [selectedTargetDocketId, setSelectedTargetDocketId] = useState('');
   const [testArea, setTestArea] = useState('');
 
   // Blank-by-default Modal State for Updating SMV from New Provincial Notice
@@ -51,7 +56,10 @@ export const ViewSmvMatrix: React.FC<ViewSmvMatrixProps> = ({ onApplyRate }) => 
   });
 
   const selectedRow = sortedSmvRates[selectedIndex] || sortedSmvRates[0];
-  const activeDocket = dockets.find((d) => d.id === activeDocketId) || dockets[0];
+  const pasacaoDockets = dockets.filter((d) => d.lgu === 'Pasacao');
+  const targetDocket = selectedTargetDocketId
+    ? pasacaoDockets.find((d) => d.id === selectedTargetDocketId)
+    : undefined;
 
   const areaNum = Number(testArea) || 0;
   const proposedMarket = selectedRow ? areaNum * selectedRow.rate : 0;
@@ -242,8 +250,33 @@ export const ViewSmvMatrix: React.FC<ViewSmvMatrixProps> = ({ onApplyRate }) => 
               <Calculator className="w-5 h-5" aria-hidden="true" />
               <span>Rate Applicability &amp; Draft Update Preview</span>
             </div>
-            <div className="text-xs font-mono bg-slate-100 border border-slate-300 px-3 py-1.5 rounded-lg text-slate-800">
-              Target Docket: <strong>{activeDocket.id}</strong> ({activeDocket.owner})
+            <div className="flex flex-wrap items-center gap-2">
+              <label
+                htmlFor="smv-target-docket"
+                className="text-xs font-bold text-slate-800 whitespace-nowrap"
+              >
+                Target Docket:
+              </label>
+              <select
+                id="smv-target-docket"
+                value={selectedTargetDocketId}
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  setSelectedTargetDocketId(nextId);
+                  const picked = pasacaoDockets.find((d) => d.id === nextId);
+                  if (picked && picked.areaSqm > 0) {
+                    setTestArea(String(picked.areaSqm));
+                  }
+                }}
+                className="min-h-[40px] bg-white border border-slate-400 rounded-lg px-3 py-1.5 text-xs font-mono font-semibold text-slate-900"
+              >
+                <option value="">-- Select Target Docket --</option>
+                {pasacaoDockets.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.id} — {d.owner} ({d.classification}, {d.areaSqm.toLocaleString()} sqm)
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
 
@@ -268,7 +301,11 @@ export const ViewSmvMatrix: React.FC<ViewSmvMatrixProps> = ({ onApplyRate }) => 
             <div className="p-3 rounded-lg bg-slate-50 border border-slate-300 text-xs">
               <div className="text-slate-600 font-semibold">Current Docket Assessed Value</div>
               <div className="font-mono font-bold text-slate-900 text-sm mt-0.5">
-                ₱{activeDocket.assessedValue.toLocaleString('en-PH', { minimumFractionDigits: 2 })}
+                {targetDocket
+                  ? `₱${targetDocket.assessedValue.toLocaleString('en-PH', {
+                      minimumFractionDigits: 2
+                    })}`
+                  : 'Select a target docket'}
               </div>
             </div>
 
@@ -285,18 +322,25 @@ export const ViewSmvMatrix: React.FC<ViewSmvMatrixProps> = ({ onApplyRate }) => 
           <div className="flex justify-end">
             <button
               type="button"
+              disabled={!targetDocket}
               onClick={() => {
+                if (!targetDocket) return;
                 pushToast(
                   'SMV Rate Applied to Draft',
-                  `Applied ${selectedRow.subclass} (₱${selectedRow.rate}/sqm, ${selectedRow.level}%) to ${activeDocket.id}.`,
+                  `Applied ${selectedRow.subclass} (₱${selectedRow.rate}/sqm, ${selectedRow.level}%) to ${targetDocket.id}.`,
                   'success'
                 );
-                onApplyRate && onApplyRate(selectedRow.category, selectedRow.rate, selectedRow.level);
+                onApplyRate &&
+                  onApplyRate(selectedRow.category, selectedRow.rate, selectedRow.level, targetDocket.id);
               }}
-              className="min-h-[44px] px-5 py-2.5 bg-slate-900 hover:bg-black text-white text-xs font-bold rounded-lg flex items-center gap-2"
+              className="min-h-[44px] px-5 py-2.5 bg-slate-900 hover:bg-black disabled:bg-slate-300 disabled:text-slate-600 text-white text-xs font-bold rounded-lg flex items-center gap-2"
             >
               <CheckCircle2 className="w-4 h-4 text-emerald-400" aria-hidden="true" />
-              <span>Apply {selectedRow.subclass} Rate to Active Draft</span>
+              <span>
+                {targetDocket
+                  ? `Apply ${selectedRow.subclass} Rate to ${targetDocket.id}`
+                  : `Select Target Docket to Apply ${selectedRow.subclass} Rate`}
+              </span>
             </button>
           </div>
         </div>

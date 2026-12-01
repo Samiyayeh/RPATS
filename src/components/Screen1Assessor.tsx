@@ -18,7 +18,8 @@ import {
   Database,
   Hammer,
   Cog,
-  Map as MapIcon
+  Map as MapIcon,
+  Search
 } from 'lucide-react';
 import { useRpatis } from '../context/RpatisContext';
 import {
@@ -29,6 +30,7 @@ import {
 } from '../types/rpatis';
 import { StatusChip } from './common/StatusChip';
 import { useConfirmDialog } from './common/ConfirmActionModal';
+import { TaxpayerLookupMatches } from './common/TaxpayerLookupMatches';
 import { CollapsibleSidebarLayout } from './layout/CollapsibleSidebarLayout';
 import { ViewEndorsementQueue } from './ViewEndorsementQueue';
 import { ViewLegacyVault } from './ViewLegacyVault';
@@ -41,7 +43,6 @@ import { ViewAssessmentRoll } from './assessor/ViewAssessmentRoll';
 import { ViewCadastralTaxMap } from './assessor/ViewCadastralTaxMap';
 import {
   isValidPinFormat,
-  sanitizeDigitsOnly,
   sanitizePinInput,
   sanitizePositiveNumber
 } from '../utils/inputSanitizers';
@@ -57,6 +58,12 @@ const MACHINERY_LEVELS: Record<MachineryClassification, number> = {
   Residential: 50,
   'Commercial / Industrial': 80
 };
+
+const MAX_ASSESSMENT_YEAR = Math.max(2026, new Date().getFullYear());
+const ASSESSMENT_YEAR_OPTIONS: string[] = Array.from(
+  { length: MAX_ASSESSMENT_YEAR - 1949 + 1 },
+  (_, idx) => String(MAX_ASSESSMENT_YEAR - idx)
+);
 
 const TRANSFER_TRACKS: Record<'standard' | 'dar' | 'ejs', { label: string; docs: string[] }> = {
   standard: {
@@ -145,6 +152,7 @@ export const Screen1Assessor: React.FC = () => {
   const [tdNo, setTdNo] = useState('');
   const [lotNo, setLotNo] = useState('');
   const [owner, setOwner] = useState('');
+  const [ownerLookupDismissed, setOwnerLookupDismissed] = useState(true);
   const [barangay, setBarangay] = useState('');
   const [classification, setClassification] = useState<PropertyClassification>('Residential');
   const [areaSqm, setAreaSqm] = useState<string>('');
@@ -606,7 +614,13 @@ const ASSESSOR_VIEW_LABELS: Record<AssessorSubView, string> = {
         )}
         {activeSubView === 'smvMatrix' && (
           <ViewSmvMatrix
-            onApplyRate={(cls, rate, level) => {
+            onApplyRate={(cls, rate, level, targetDocketId) => {
+              if (targetDocketId) {
+                const target = dockets.find((d) => d.id === targetDocketId);
+                if (target) {
+                  applyDocketObjectToForm(target);
+                }
+              }
               setClassification(cls);
               setUnitValue(String(rate));
               setAssessmentLevel(level);
@@ -714,14 +728,23 @@ const ASSESSOR_VIEW_LABELS: Record<AssessorSubView, string> = {
                       <label htmlFor="faas-owner" className="block text-xs font-semibold text-slate-800 mb-1">
                         Declarant / Property Owner
                       </label>
-                      <input
-                        id="faas-owner"
-                        type="text"
-                        placeholder="Enter owner full name..."
-                        value={owner}
-                        onChange={(e) => setOwner(e.target.value)}
-                        className="w-full min-h-[40px] bg-white border border-slate-400 rounded-lg px-3 py-2 text-xs font-semibold text-slate-900"
-                      />
+                      <div className="relative">
+                        <Search
+                          className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2"
+                          aria-hidden="true"
+                        />
+                        <input
+                          id="faas-owner"
+                          type="text"
+                          placeholder="Search existing owner or enter full name..."
+                          value={owner}
+                          onChange={(e) => {
+                            setOwner(e.target.value);
+                            setOwnerLookupDismissed(false);
+                          }}
+                          className="w-full min-h-[40px] bg-white border border-slate-400 rounded-lg pl-9 pr-3 py-2 text-xs font-semibold text-slate-900"
+                        />
+                      </div>
                     </div>
 
                     <div>
@@ -738,6 +761,18 @@ const ASSESSOR_VIEW_LABELS: Record<AssessorSubView, string> = {
                       />
                     </div>
                   </div>
+
+                  <TaxpayerLookupMatches
+                    query={owner}
+                    dismissed={ownerLookupDismissed}
+                    onSelect={(rec) => {
+                      setOwner(rec.ownerFull);
+                      if (!barangay.trim() && rec.barangay) {
+                        setBarangay(`Brgy. ${rec.barangay}, Pasacao`);
+                      }
+                      setOwnerLookupDismissed(true);
+                    }}
+                  />
 
                   {/* 3-Track Transfer Document Verification Checklist (Service 7) */}
                   {transactionType === 'Transfer' && (
@@ -927,16 +962,22 @@ const ASSESSOR_VIEW_LABELS: Record<AssessorSubView, string> = {
                         <label htmlFor="bldg-year" className="block text-xs font-semibold text-slate-800 mb-1">
                           Year Constructed
                         </label>
-                        <input
+                        <select
                           id="bldg-year"
-                          type="text"
-                          inputMode="numeric"
-                          maxLength={4}
-                          placeholder="e.g. 2018"
                           value={yearBuilt}
-                          onChange={(e) => setYearBuilt(sanitizeDigitsOnly(e.target.value, 4))}
+                          onChange={(e) => setYearBuilt(e.target.value)}
                           className="w-full min-h-[40px] bg-white border border-slate-400 rounded-lg px-3 py-2 text-xs font-mono font-bold text-slate-900"
-                        />
+                        >
+                          <option value="">-- Select Year --</option>
+                          {yearBuilt && !ASSESSMENT_YEAR_OPTIONS.includes(yearBuilt) && (
+                            <option value={yearBuilt}>{yearBuilt}</option>
+                          )}
+                          {ASSESSMENT_YEAR_OPTIONS.map((yr) => (
+                            <option key={yr} value={yr}>
+                              {yr}
+                            </option>
+                          ))}
+                        </select>
                       </div>
 
                       <div>
@@ -1040,18 +1081,23 @@ const ASSESSOR_VIEW_LABELS: Record<AssessorSubView, string> = {
                         <label htmlFor="struct-year" className="block text-xs font-semibold text-slate-800 mb-1">
                           Year Built / Completed
                         </label>
-                        <input
+                        <select
                           id="struct-year"
-                          type="text"
-                          inputMode="numeric"
-                          maxLength={4}
-                          placeholder="e.g. 2020"
                           value={structureYearBuilt}
-                          onChange={(e) =>
-                            setStructureYearBuilt(sanitizeDigitsOnly(e.target.value, 4))
-                          }
+                          onChange={(e) => setStructureYearBuilt(e.target.value)}
                           className="w-full min-h-[40px] bg-white border border-slate-400 rounded-lg px-3 py-2 text-xs font-mono font-bold text-slate-900"
-                        />
+                        >
+                          <option value="">-- Select Year --</option>
+                          {structureYearBuilt &&
+                            !ASSESSMENT_YEAR_OPTIONS.includes(structureYearBuilt) && (
+                              <option value={structureYearBuilt}>{structureYearBuilt}</option>
+                            )}
+                          {ASSESSMENT_YEAR_OPTIONS.map((yr) => (
+                            <option key={yr} value={yr}>
+                              {yr}
+                            </option>
+                          ))}
+                        </select>
                       </div>
 
                       <div>
@@ -1202,18 +1248,23 @@ const ASSESSOR_VIEW_LABELS: Record<AssessorSubView, string> = {
                           <label htmlFor="mach-year" className="block text-xs font-semibold text-slate-800 mb-1">
                             Year Acquired / Installed
                           </label>
-                          <input
+                          <select
                             id="mach-year"
-                            type="text"
-                            inputMode="numeric"
-                            maxLength={4}
-                            placeholder="e.g. 2022"
                             value={machineryYearAcquired}
-                            onChange={(e) =>
-                              setMachineryYearAcquired(sanitizeDigitsOnly(e.target.value, 4))
-                            }
+                            onChange={(e) => setMachineryYearAcquired(e.target.value)}
                             className="w-full min-h-[40px] bg-white border border-slate-400 rounded-lg px-3 py-2 text-xs font-mono font-bold text-slate-900"
-                          />
+                          >
+                            <option value="">-- Select Year --</option>
+                            {machineryYearAcquired &&
+                              !ASSESSMENT_YEAR_OPTIONS.includes(machineryYearAcquired) && (
+                                <option value={machineryYearAcquired}>{machineryYearAcquired}</option>
+                              )}
+                            {ASSESSMENT_YEAR_OPTIONS.map((yr) => (
+                              <option key={yr} value={yr}>
+                                {yr}
+                              </option>
+                            ))}
+                          </select>
                         </div>
 
                         <div>

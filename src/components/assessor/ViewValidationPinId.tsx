@@ -4,6 +4,7 @@ import { useRpatis } from '../../context/RpatisContext';
 import { AssessmentRollRow } from '../../types/rpatis';
 import { StatusChip } from '../common/StatusChip';
 import { useConfirmDialog } from '../common/ConfirmActionModal';
+import { TaxpayerLookupMatches } from '../common/TaxpayerLookupMatches';
 import { sanitizeDigitsOnly } from '../../utils/inputSanitizers';
 
 export const ViewValidationPinId: React.FC = () => {
@@ -93,6 +94,7 @@ export const ViewValidationPinId: React.FC = () => {
 
   // Service 3: Property Identification & Ocular Inspection
   const [ocRequestor, setOcRequestor] = useState('');
+  const [ocLookupDismissed, setOcLookupDismissed] = useState(false);
   const [ocLotDesc, setOcLotDesc] = useState('');
   const [ocBarangay, setOcBarangay] = useState('Balogo');
   const [ocDocRef, setOcDocRef] = useState('');
@@ -499,15 +501,34 @@ export const ViewValidationPinId: React.FC = () => {
               <label htmlFor="oc-req" className="block text-xs font-bold text-slate-800 mb-1">
                 Requestor / Claimant Name
               </label>
-              <input
-                id="oc-req"
-                type="text"
-                placeholder="Enter claimant full name..."
-                value={ocRequestor}
-                onChange={(e) => setOcRequestor(e.target.value)}
-                className="w-full min-h-[40px] bg-white border border-slate-400 rounded-lg px-3 py-2 text-xs text-slate-900"
-              />
+              <div className="relative">
+                <Search
+                  className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2"
+                  aria-hidden="true"
+                />
+                <input
+                  id="oc-req"
+                  type="text"
+                  placeholder="Search claimant name, TD No., or PIN..."
+                  value={ocRequestor}
+                  onChange={(e) => {
+                    setOcRequestor(e.target.value);
+                    setOcLookupDismissed(false);
+                  }}
+                  className="w-full min-h-[40px] bg-white border border-slate-400 rounded-lg pl-9 pr-3 py-2 text-xs text-slate-900"
+                />
+              </div>
             </div>
+
+            <TaxpayerLookupMatches
+              query={ocRequestor}
+              dismissed={ocLookupDismissed}
+              onSelect={(rec) => {
+                setOcRequestor(rec.ownerFull);
+                if (rec.barangay) setOcBarangay(rec.barangay);
+                setOcLookupDismissed(true);
+              }}
+            />
 
             <div>
               <label htmlFor="oc-desc" className="block text-xs font-bold text-slate-800 mb-1">

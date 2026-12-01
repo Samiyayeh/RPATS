@@ -3,6 +3,7 @@ import { Receipt, ShieldCheck, AlertTriangle, X, Search } from 'lucide-react';
 import { AssessmentRollRow } from '../types/rpatis';
 import { useRpatis } from '../context/RpatisContext';
 import { StatusChip } from './common/StatusChip';
+import { TaxpayerLookupMatches } from './common/TaxpayerLookupMatches';
 import { sanitizePositiveNumber } from '../utils/inputSanitizers';
 
 const CASHIER_ROLL_STATUS_ORDER: Record<AssessmentRollRow['paymentStatus'], number> = {
@@ -33,6 +34,7 @@ export const Screen3TreasuryCashier: React.FC<CashierProps> = ({
     displayRow.tdNo === row.tdNo ? netDue : Math.round(displayRow.totalTaxDue * 0.9);
 
   const [payorName, setPayorName] = useState(displayRow.ownerFull);
+  const [payorLookupDismissed, setPayorLookupDismissed] = useState(true);
   const [paymentMethod, setPaymentMethod] = useState<'Cash' | 'LandBank' | 'Check'>('Cash');
   const [tenderedAmount, setTenderedAmount] = useState('');
   const [showConfirmModal, setShowConfirmModal] = useState(false);
@@ -41,6 +43,7 @@ export const Screen3TreasuryCashier: React.FC<CashierProps> = ({
 
   useEffect(() => {
     setPayorName(displayRow.ownerFull);
+    setPayorLookupDismissed(true);
     setTenderedAmount('');
   }, [displayRow.tdNo, displayRow.ownerFull]);
 
@@ -187,15 +190,33 @@ export const Screen3TreasuryCashier: React.FC<CashierProps> = ({
               <label htmlFor="cashier-payor" className="block text-xs font-bold text-slate-800 mb-1">
                 Payor Name
               </label>
-              <input
-                id="cashier-payor"
-                type="text"
-                placeholder="Enter payor full name..."
-                value={payorName}
-                onChange={(e) => setPayorName(e.target.value)}
-                className="w-full min-h-[42px] bg-white border border-slate-400 rounded-lg px-3 py-2 text-xs font-bold text-slate-900"
-              />
+              <div className="relative">
+                <Search
+                  className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2"
+                  aria-hidden="true"
+                />
+                <input
+                  id="cashier-payor"
+                  type="text"
+                  placeholder="Search payor name or enter representative..."
+                  value={payorName}
+                  onChange={(e) => {
+                    setPayorName(e.target.value);
+                    setPayorLookupDismissed(false);
+                  }}
+                  className="w-full min-h-[42px] bg-white border border-slate-400 rounded-lg pl-9 pr-3 py-2 text-xs font-bold text-slate-900"
+                />
+              </div>
             </div>
+
+            <TaxpayerLookupMatches
+              query={payorName}
+              dismissed={payorLookupDismissed}
+              onSelect={(rec) => {
+                setPayorName(rec.ownerFull);
+                setPayorLookupDismissed(true);
+              }}
+            />
 
             <div className="p-3 bg-slate-50 border border-slate-300 rounded-lg text-xs flex items-center justify-between">
               <span className="font-semibold text-slate-800">

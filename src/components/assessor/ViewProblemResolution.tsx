@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { Wrench, AlertTriangle, Send, CheckCircle2 } from 'lucide-react';
+import { Wrench, AlertTriangle, Send, CheckCircle2, Search } from 'lucide-react';
 import { useRpatis } from '../../context/RpatisContext';
 import { StatusChip } from '../common/StatusChip';
 import { useConfirmDialog } from '../common/ConfirmActionModal';
+import { TaxpayerLookupMatches } from '../common/TaxpayerLookupMatches';
 
 export const ViewProblemResolution: React.FC = () => {
   const { confirmAction } = useConfirmDialog();
@@ -19,6 +20,7 @@ export const ViewProblemResolution: React.FC = () => {
     'Valuation Query' | 'Duplicate PIN / Boundary' | 'Ownership Correction' | 'Other Assessment Concern'
   >('Valuation Query');
   const [clientName, setClientName] = useState('');
+  const [lookupDismissed, setLookupDismissed] = useState(false);
   const [description, setDescription] = useState('');
   const [resubmitNotes, setResubmitNotes] = useState<Record<string, string>>({});
 
@@ -173,9 +175,12 @@ export const ViewProblemResolution: React.FC = () => {
               <input
                 id="prob-ref"
                 type="text"
-                placeholder="e.g. TD-26-0005"
+                placeholder="e.g. TD-26-0005 or PIN"
                 value={refNo}
-                onChange={(e) => setRefNo(e.target.value)}
+                onChange={(e) => {
+                  setRefNo(e.target.value);
+                  setLookupDismissed(false);
+                }}
                 className="w-full min-h-[40px] bg-white border border-slate-400 rounded-lg px-3 py-2 text-xs font-mono text-slate-900"
               />
             </div>
@@ -202,14 +207,34 @@ export const ViewProblemResolution: React.FC = () => {
             <label htmlFor="prob-client" className="block text-xs font-bold text-slate-800 mb-1">
               Taxpayer / Client Name
             </label>
-            <input
-              id="prob-client"
-              type="text"
-              value={clientName}
-              onChange={(e) => setClientName(e.target.value)}
-              className="w-full min-h-[40px] bg-white border border-slate-400 rounded-lg px-3 py-2 text-xs text-slate-900"
-            />
+            <div className="relative">
+              <Search
+                className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2"
+                aria-hidden="true"
+              />
+              <input
+                id="prob-client"
+                type="text"
+                placeholder="Search by owner name, TD No., or PIN..."
+                value={clientName}
+                onChange={(e) => {
+                  setClientName(e.target.value);
+                  setLookupDismissed(false);
+                }}
+                className="w-full min-h-[40px] bg-white border border-slate-400 rounded-lg pl-9 pr-3 py-2 text-xs text-slate-900"
+              />
+            </div>
           </div>
+
+          <TaxpayerLookupMatches
+            query={clientName.trim() || refNo.trim()}
+            dismissed={lookupDismissed}
+            onSelect={(rec) => {
+              setClientName(rec.ownerFull);
+              setRefNo(rec.tdNo);
+              setLookupDismissed(true);
+            }}
+          />
 
           <div>
             <label htmlFor="prob-desc" className="block text-xs font-bold text-slate-800 mb-1">
